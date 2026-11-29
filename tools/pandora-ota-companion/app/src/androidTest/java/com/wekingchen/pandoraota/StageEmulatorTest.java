@@ -22,6 +22,16 @@ public class StageEmulatorTest {
         .put("repository",StageClient.REPO).put("device","pandora").put("producer_run_id",55).put("producer_head_sha",HEAD)
         .put("build",BUILD).put("stock_asset_id",77).put("stock_input_sha256",SHA).put("stage",name).put("safe_to_flash",false)
         .put("source_run_id",12).put("source_head_sha",HEAD).put("release_assets",new JSONArray());}
+    @Test public void currentArchivedOrIdleBuildHasNoPrimaryOtaAction() throws Exception {
+        for (String name : new String[]{"LKG_ARCHIVED", "NO_NEW_OTA"}) {
+            StageClient.State current = new StageClient.State(stage(name));
+            assertTrue(MainActivity.noOtaAction(current, BUILD));
+            assertFalse(MainActivity.noOtaAction(current, "OS4.0.8.0.XBLCNXM"));
+        }
+        assertFalse(MainActivity.noOtaAction(null, BUILD));
+        assertFalse(MainActivity.noOtaAction(new StageClient.State(stage("ABI_BLOCKED")), BUILD));
+    }
+
     @Test public void allStageTitlesAndNextActionsRemainExplicit()throws Exception{
         Set<String> titles=new HashSet<>();
         for(String name:StageClient.STAGES){StageClient.State s=new StageClient.State(stage(name));assertFalse(s.title().isEmpty());assertFalse(s.next().isEmpty());titles.add(s.title());}

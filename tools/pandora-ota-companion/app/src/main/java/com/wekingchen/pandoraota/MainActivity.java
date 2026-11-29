@@ -50,7 +50,7 @@ public final class MainActivity extends Activity {
     private ProgressBar uploadBar, taskSpinner;
     private ScrollView workScroll, recordsScroll, settingsScroll;
     private LinearLayout archiveListing, statusBanner, appBar, recordCard, recordActionRow, helpRow;
-    private TextView deviceStatus, rootPill, intakeSummary, recordFileState, localCount, capturePolicySub;
+    private TextView deviceStatus, rootPill, recordFileState, localCount, capturePolicySub;
     private TextView workUploadedMetric, workRepoMetric, workGitHubMetric;
     private TextView recordCountMetric, recordUploadedMetric, recordGitHubMetric;
     private final LinearLayout[] navItems = new LinearLayout[3];
@@ -65,9 +65,9 @@ public final class MainActivity extends Activity {
                 public void post(Runnable task, long delay) { handler.postDelayed(task, delay); }
                 public void cancel(Runnable task) { handler.removeCallbacks(task); }
             }, worker);
-    private String githubStatus = "未验证";
     private TextView stageState, stageCheckedAt, stageDetails;
-    private Button stageRefresh, mainAction, backupLink;
+    private Button stageRefresh, mainAction, recordUploadButton;
+    private boolean recordsExpanded, uploading;
     private StageClient.State latestStage;
     private PreRebootBackup.Record latestBackup;
     private Exception stageError;
@@ -285,10 +285,7 @@ public final class MainActivity extends Activity {
         recentCard.addView(uploadNumbers, blockParams(dp(8)));
         uploadSpeed = text("速率 --   ·   耗时 --", 11, MUTED, false);
         recentCard.addView(uploadSpeed, blockParams(dp(3)));
-        intakeSummary = text("", 12, MUTED, false);
-        recentCard.addView(intakeSummary, blockParams(dp(10)));
-        checkIntakeButton = button("查询处理结果", false);
-        recentCard.addView(checkIntakeButton, blockParams(dp(9)));
+        checkIntakeButton = button("查询采集包接收状态", false);
         checkIntakeButton.setOnClickListener(v -> checkBackendIntake());
 
         LinearLayout workMetrics = new LinearLayout(this);
@@ -329,9 +326,6 @@ public final class MainActivity extends Activity {
         mainAction = button("重启前备份", true);
         mainAction.setBackground(primaryGradientBackground());
         stageCard.addView(mainAction, blockParams(dp(12)));
-        backupLink = button("重启前备份 / 导出", false);
-        backupLink.setOnClickListener(v -> openBackup());
-        stageCard.addView(backupLink, blockParams(dp(8)));
         stageDetails = text("查看核验详情  ›", 12, TEAL, true);
         stageDetails.setPadding(dp(6), dp(8), dp(6), dp(8));
         stageDetails.setOnClickListener(v -> showOtaDetails());
@@ -376,7 +370,7 @@ public final class MainActivity extends Activity {
         recordTextParams.leftMargin = dp(14);
         activeFileRow.addView(recordFileState, recordTextParams);
 
-        chooseArchiveButton = button("切换", false);
+        chooseArchiveButton = button("切换文件", false);
         chooseArchiveButton.setMinHeight(0);
         chooseArchiveButton.setMinimumHeight(0);
         activeFileRow.addView(chooseArchiveButton, new LinearLayout.LayoutParams(-2, dp(42)));
@@ -397,18 +391,36 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams receiptTextParams = new LinearLayout.LayoutParams(0, -2, 1);
         receiptTextParams.leftMargin = dp(12);
         receiptRow.addView(receiptTexts, receiptTextParams);
-        receiptTexts.addView(text("GitHub 状态", 13, INK, true));
+        receiptTexts.addView(text("这份采集包的接收状态", 13, INK, true));
         receiptState = text("", 12, MUTED, false);
         receiptState.setTextIsSelectable(true);
         receiptTexts.addView(receiptState, blockParams(dp(4)));
+
+        Button receiptDetails = button("查看文件与回执详情", false);
+        receiptDetails.setOnClickListener(v -> showCaptureDetails());
+        recordCard.addView(receiptDetails, blockParams(dp(10)));
+        recordCard.addView(checkIntakeButton, blockParams(dp(8)));
+        recordUploadButton = button("上传这份采集包", true);
+        recordUploadButton.setOnClickListener(v -> {
+            if (store.hasToken()) startUpload();
+            else selectTab(2);
+        });
+        recordCard.addView(recordUploadButton, blockParams(dp(8)));
+        TextView closeRecord = text("收起采集详情", 12, TEAL, true);
+        closeRecord.setPadding(dp(6), dp(12), dp(6), dp(8));
+        closeRecord.setOnClickListener(v -> {
+            recordsExpanded = false;
+            refresh();
+        });
+        recordCard.addView(closeRecord, blockParams(dp(5)));
 
         recordActionRow = new LinearLayout(this);
         recordActionRow.setOrientation(LinearLayout.HORIZONTAL);
         recordCard.addView(recordActionRow, blockParams(dp(18)));
 
-        openReleaseButton = actionTile("查看草稿", R.drawable.ic_external_simple);
+        openReleaseButton = actionTile("打开 GitHub 附件", R.drawable.ic_external_simple);
         retryNoticeButton = actionTile("重新通知", R.drawable.ic_refresh_simple);
-        deleteButton = actionTile("核验后清理", R.drawable.ic_delete_simple);
+        deleteButton = actionTile("删除本地副本", R.drawable.ic_delete_simple);
         LinearLayout.LayoutParams tile = new LinearLayout.LayoutParams(0, dp(86), 1);
         LinearLayout.LayoutParams tileMiddle = new LinearLayout.LayoutParams(0, dp(86), 1);
         tileMiddle.leftMargin = dp(8);
@@ -487,6 +499,13 @@ public final class MainActivity extends Activity {
         capturePolicySub = (TextView) capturePolicyRow.getChildAt(1);
         renderSettingRow(capturePolicySub, "采集设置", "活动 slot … · 只读完整采集");
         strategyCard.addView(capturePolicyRow);
+        if (RootCollector.isPandora()) {
+            LinearLayout backupRow = settingRow(R.drawable.ic_shield_simple, "新系统重启前备份");
+            renderSettingRow((TextView) backupRow.getChildAt(1), "新系统重启前备份",
+                    "仅在小米更新器显示「立即重启」时使用");
+            backupRow.setOnClickListener(v -> { if (!busy) openBackup(); });
+            strategyCard.addView(backupRow);
+        }
         capturePolicyRow.setOnClickListener(v -> new AlertDialog.Builder(this)
                 .setTitle("采集设置")
                 .setMessage("固定采集 boot / init_boot / vendor_boot / dtbo 与 OEM 模块。只读取当前活动 slot，不修改系统分区。")
@@ -714,7 +733,7 @@ public final class MainActivity extends Activity {
         steps.setElevation(dp(1));
         guide.addView(steps, blockParams(dp(16)));
         steps.addView(guideStep("1", R.drawable.ic_refresh_simple, "安装完成，重启前先备份",
-                "从「本次 OTA」打开「重启前备份」，核对运行槽和目标槽。保存并导出四个镜像和 SHA-256 清单，再用 init_boot.img 副本处理 Root。此步无需 GitHub。"));
+                "从「设置」打开「新系统重启前备份」，核对运行槽和目标槽。保存并导出四个镜像和 SHA-256 清单，再用 init_boot.img 副本处理 Root。此步无需 GitHub。"));
         steps.addView(guideDivider());
         steps.addView(guideStep("2", R.drawable.ic_key_simple, "配置与预检",
                 "设置仓库和 PAT：采集/上传需 Contents 读写，手机反馈另需 Actions 读写。设置可实时验证 GitHub；采集目录不足 1 GiB 阻止，1 GiB 至不足 2 GiB 警告。"));
@@ -847,7 +866,6 @@ public final class MainActivity extends Activity {
                         if (!repo.matches("[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"))
                             throw new IllegalArgumentException("仓库格式应为 owner/repo");
                         store.saveRepo(repo);
-                        githubStatus = "未验证";
                         repoField.setText(repo);
                         refresh();
                         notifyMessage("GitHub 仓库已更新");
@@ -873,7 +891,6 @@ public final class MainActivity extends Activity {
                     String token = input.getText().toString().trim();
                     if (token.isEmpty()) throw new IllegalArgumentException("请输入访问令牌");
                     store.saveToken(token);
-                    githubStatus = "未验证";
                     input.setText("");
                     refresh();
                     notifyMessage("访问令牌已安全保存");
@@ -884,7 +901,6 @@ public final class MainActivity extends Activity {
             });
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
                 store.clearToken();
-                githubStatus = "未验证";
                 refresh();
                 notifyMessage("本机 GitHub 令牌已删除");
                 dialog.dismiss();
@@ -916,16 +932,9 @@ public final class MainActivity extends Activity {
     private void verifyGitHubConnection() {
         if (busy) return;
         String repo = store.repo();
-        githubStatus = "验证中";
         runTask("正在验证 GitHub 实时连接与写权限…", () -> {
-            try {
-                GitHubUploader.verifyConnection(repo, store.loadToken());
-                runOnUiThread(() -> githubStatus = "已验证");
-                return "GitHub 实时连接、草稿创建/读取/删除与通知权限已验证。";
-            } catch (Exception e) {
-                runOnUiThread(() -> githubStatus = "验证失败");
-                throw e;
-            }
+            GitHubUploader.verifyConnection(repo, store.loadToken());
+            return "GitHub 实时连接、草稿创建/读取/删除与通知权限已验证。";
         });
     }
 
@@ -939,7 +948,6 @@ public final class MainActivity extends Activity {
                 final String os = RootCollector.currentOsVersion();
                 GitHubUploader.verifyConnection(repo, store.loadToken());
                 runOnUiThread(() -> {
-                    githubStatus = "已验证";
                     finishBusy();
                     if (!foreground || isFinishing()) return;
                     if (CapturePreflight.buildChanged(store.acknowledgedBuild(),
@@ -950,7 +958,6 @@ public final class MainActivity extends Activity {
             } catch (Exception e) {
                 String error = safeMessage(e);
                 runOnUiThread(() -> {
-                    githubStatus = "未通过";
                     finishBusy();
                     notifyMessage("采集预检失败：" + error);
                 });
@@ -1029,7 +1036,7 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     if (error != null) {
-                        intakeSummary.setText("自动查询暂未成功，将重试；也可手动查询。\n" + safeMessage(error));
+                        receiptState.setText("暂时查不到接收结果，稍后会重试。");
                         return;
                     }
                     try {
@@ -1056,7 +1063,6 @@ public final class MainActivity extends Activity {
             store.saveRepo(repo);
             if (!token.isEmpty()) store.saveToken(token);
             tokenField.setText("");
-            githubStatus = "未验证";
             refresh();
             notifyMessage("连接设置已保存。令牌由 Android Keystore 加密。");
         } catch (Exception e) {
@@ -1075,6 +1081,8 @@ public final class MainActivity extends Activity {
             return;
         }
         final String repo = store.repo();
+        uploading = true;
+        if (activeTab != 0) selectTab(0);
         beginBusy("正在准备上传…");
         uploadBar.setProgress(0);
         percent.setText("0%");
@@ -1114,13 +1122,10 @@ public final class MainActivity extends Activity {
                 });
                 store.confirmedUpload(file.getAbsolutePath(), file.length(), result);
                 runOnUiThread(() -> {
+                    uploading = false;
                     finishBusy();
                     uploadStage.setText("GitHub 已确认上传");
-                    receiptState.setText("Release #" + result.releaseId
-                            + " · 附件 #" + result.assetId
-                            + "\nSHA-256：" + result.sha256
-                            + "\n工作流通知：" + (result.dispatched
-                            ? "请求已发送（不代表工作流已执行）" : "发送失败，需另行处理"));
+                    receiptState.setText(captureStatus("PENDING", result.dispatched));
                     notifyMessage(result.dispatched
                             ? "GitHub 已保存附件，正在前台自动跟踪接收结果。"
                             : "GitHub 已保存附件，但通知失败；请点重新通知，附件无需重复上传。");
@@ -1128,6 +1133,7 @@ public final class MainActivity extends Activity {
             } catch (Exception e) {
                 String error = safeMessage(e);
                 runOnUiThread(() -> {
+                    uploading = false;
                     finishBusy();
                     uploadStage.setText("上传未确认成功");
                     receiptState.setText("未取得有效服务器回执；请保留本地文件并检查 GitHub 草稿");
@@ -1219,9 +1225,10 @@ public final class MainActivity extends Activity {
                 .setTitle("选择本地采集包")
                 .setSingleChoiceItems(names, -1, (dialog, which) -> {
                     store.saveArchive(archives[which].getAbsolutePath());
+                    recordsExpanded = true;
                     dialog.dismiss();
                     refresh();
-                    notifyMessage("已切换：" + archives[which].getName());
+                    recordsScroll.smoothScrollTo(0, 0);
                 })
                 .setNegativeButton("取消", null)
                 .show();
@@ -1334,42 +1341,45 @@ public final class MainActivity extends Activity {
         }
         if (workUploadedMetric != null) workUploadedMetric.setText(String.valueOf(uploadedCount));
         if (workRepoMetric != null) workRepoMetric.setText(store.repo().isEmpty() ? "未配置" : "已配置");
-        if (workGitHubMetric != null) workGitHubMetric.setText(credentials ? githubStatus : "未配置");
+        if (workGitHubMetric != null) workGitHubMetric.setText(credentials
+                ? (latestStage != null ? "已连接" : "已配置") : "未配置");
         if (recordCountMetric != null) recordCountMetric.setText(String.valueOf(allArchives.length));
         if (recordUploadedMetric != null) recordUploadedMetric.setText(String.valueOf(uploadedCount));
-        if (recordGitHubMetric != null) recordGitHubMetric.setText(credentials ? githubStatus : "未配置");
+        if (recordGitHubMetric != null) recordGitHubMetric.setText(credentials ? "已配置" : "未配置");
         if (localCount != null) localCount.setText(allArchives.length == 0
                 ? "0 条" : "最近 " + Math.min(allArchives.length, 12) + " 条");
-        String captureIdentity = exists ? captureIdentityLabel(file) : "";
-        fileState.setText(exists
-                ? file.getName() + "\n" + captureIdentity + "\n" + size(file.length())
-                    + " · " + (uploaded ? "已上传" : "待上传")
-                : "暂无采集记录");
-        recordFileState.setText(exists
-                ? file.getName() + "\n" + captureIdentity + "\n" + size(file.length())
-                    + " · " + (uploaded ? "已上传" : "仅本地")
+        File recent = allArchives.length == 0 ? null : allArchives[0];
+        fileState.setText(recent == null ? "暂无采集记录" : captureIdentityLabel(recent)
+                + "\n" + (recent.equals(file) && uploaded ? captureStatus(state, store.dispatched())
+                : store.isUploaded(new SecretStore.FileInfo(recent.getAbsolutePath(), recent.length()))
+                    ? "历史采集 · 已上传" : "保存在手机上"));
+        recordFileState.setText(exists ? captureIdentityLabel(file) + "\n" + size(file.length())
                 : "尚无采集记录");
-        if (recordCard != null) recordCard.setVisibility(exists ? View.VISIBLE : View.GONE);
+        recordCard.setVisibility(exists && recordsExpanded ? View.VISIBLE : View.GONE);
+        recordUploadButton.setVisibility(exists && !uploaded ? View.VISIBLE : View.GONE);
+        recordUploadButton.setText(credentials ? "上传这份采集包" : "设置 GitHub 连接");
+        recordUploadButton.setEnabled(!busy);
         saveButton.setEnabled(!busy);
         clearButton.setEnabled(!busy && credentials);
         repoField.setEnabled(!busy);
         tokenField.setEnabled(!busy);
         bootOption.setEnabled(false);
         rootButton.setEnabled(!busy);
-        boolean showProgress = exists && (busy || uploaded);
+        boolean showProgress = exists && uploading;
         uploadStage.setVisibility(showProgress ? View.VISIBLE : View.GONE);
         percent.setVisibility(showProgress ? View.VISIBLE : View.GONE);
         uploadBar.setVisibility(showProgress ? View.VISIBLE : View.GONE);
-        uploadNumbers.setVisibility(busy ? View.VISIBLE : View.GONE);
-        uploadSpeed.setVisibility(busy ? View.VISIBLE : View.GONE);
-        intakeSummary.setVisibility(uploaded ? View.VISIBLE : View.GONE);
+        uploadNumbers.setVisibility(showProgress ? View.VISIBLE : View.GONE);
+        uploadSpeed.setVisibility(showProgress ? View.VISIBLE : View.GONE);
         chooseArchiveButton.setEnabled(!busy && store.archives().length > 0);
         boolean intakeTerminal = "ACCEPTED".equals(state)
                 || "ALREADY_CURRENT".equals(state) || "REJECTED".equals(state)
                 || "REVIEW_REQUIRED".equals(state);
-        deleteButton.setEnabled(!busy && uploaded && store.hasToken()
-                && store.lastAssetId() > 0 && store.dispatched() && intakeTerminal);
-        checkIntakeButton.setVisibility(uploaded && store.dispatched()
+        boolean canDelete = uploaded && store.hasToken()
+                && store.lastAssetId() > 0 && store.dispatched() && intakeTerminal;
+        deleteButton.setVisibility(canDelete ? View.VISIBLE : View.GONE);
+        deleteButton.setEnabled(!busy && canDelete);
+        checkIntakeButton.setVisibility(uploaded && store.dispatched() && !intakeTerminal
                 ? View.VISIBLE : View.GONE);
         checkIntakeButton.setEnabled(!busy && credentials);
         retryNoticeButton.setVisibility(uploaded && !store.dispatched()
@@ -1389,14 +1399,7 @@ public final class MainActivity extends Activity {
             percent.setText("100%");
             uploadNumbers.setText(size(file.length()) + " / " + size(file.length()));
             uploadSpeed.setText("GitHub 附件已保存");
-            intakeSummary.setText("后端状态  ·  " + intakeLabel(state));
-            intakeSummary.setTextColor("REJECTED".equals(state) || "REVIEW_REQUIRED".equals(state) ? WARNING : TEAL);
-            receiptState.setText("Release #" + store.lastReleaseId()
-                    + " · 附件 #" + store.lastAssetId()
-                    + "\nSHA-256：" + store.uploadedSha256(
-                        new SecretStore.FileInfo(file.getAbsolutePath(), file.length()))
-                    + "\n工作流通知：" + (store.dispatched() ? "已发送" : "未成功")
-                    + "\n接收结果：" + intakeLabel(state));
+            receiptState.setText(captureStatus(state, store.dispatched()));
         } else if (!busy) {
             uploadStage.setText(exists ? "等待上传" : "尚无采集文件");
             uploadBar.setProgress(0);
@@ -1404,8 +1407,6 @@ public final class MainActivity extends Activity {
             uploadNumbers.setText(exists ? "0 B / " + size(file.length()) : "0 B / 0 B");
             uploadSpeed.setText("速率 --   ·   耗时 --");
             receiptState.setText("尚无 GitHub 附件上传回执");
-            intakeSummary.setText("尚未收到后端审计结果");
-            intakeSummary.setTextColor(MUTED);
         }
         refreshArchiveListing(file);
         updateIntakeTracking();
@@ -1597,8 +1598,7 @@ public final class MainActivity extends Activity {
             item.setBackground(touchBackground(active ? LIGHT_TEAL : WHITE, dp(20)));
             item.setElevation(dp(1));
             item.addView(iconBox(R.drawable.ic_file_zip, dp(46), dp(14)));
-            TextView itemText = text(entry.getName()
-                    + "\n" + captureIdentityLabel(entry)
+            TextView itemText = text(captureIdentityLabel(entry)
                     + "\n" + size(entry.length())
                     + " · " + (store.isUploaded(
                     new SecretStore.FileInfo(entry.getAbsolutePath(), entry.length()))
@@ -1613,14 +1613,16 @@ public final class MainActivity extends Activity {
                 if (busy) return;
                 v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 store.saveArchive(entry.getAbsolutePath());
+                recordsExpanded = true;
                 refresh();
-                notifyMessage("已切换到：" + entry.getName());
+                recordsScroll.smoothScrollTo(0, 0);
             });
         }
         if (archives.length > 12) {
-            archiveListing.addView(text("其余 " + (archives.length - 12)
-                    + " 个文件可通过「切换本地采集包」选择。", 11, MUTED, false),
-                    blockParams(dp(8)));
+            Button all = button("查看其余 " + (archives.length - 12) + " 份采集包", false);
+            all.setOnClickListener(v -> chooseArchive());
+            all.setEnabled(!busy);
+            archiveListing.addView(all, blockParams(dp(8)));
         }
     }
 
@@ -1764,8 +1766,6 @@ public final class MainActivity extends Activity {
         mainAction.setVisibility(View.GONE);
         mainAction.setEnabled(false);
         boolean device = RootCollector.isPandora();
-        backupLink.setVisibility(device ? View.VISIBLE : View.GONE);
-        backupLink.setEnabled(!busy);
         stageRefresh.setVisibility(store.hasToken() && stageError != null ? View.VISIBLE : View.GONE);
         stageRefresh.setEnabled(!stageLoading && !busy);
         stageCheckedAt.setText(checkedAt.isEmpty() ? "" : (stageError == null
@@ -1780,14 +1780,25 @@ public final class MainActivity extends Activity {
             stageState.setText("正在核对本机系统信息。");
             return;
         }
-        if (latestBackup != null && !liveSlotLabel.equals(latestBackup.target)
+        if (uploading) {
+            stageState.setText("正在上传采集包，请保持助手在前台。");
+            return;
+        }
+        StageClient.State state = latestStage;
+        if (noOtaAction(state, liveOsVersion)) {
+            String generation = state.lkgGeneration();
+            stageState.setText("当前无需操作" + (generation.isEmpty() ? ""
+                    : "\n此系统版本已有稳定内核归档 · " + generation));
+            return;
+        }
+        if (latestBackup != null && ("A".equals(liveSlotLabel) || "B".equals(liveSlotLabel))
+                && !liveSlotLabel.equals(latestBackup.target)
                 && liveOsVersion.equals(latestBackup.runningBuild)) {
             boolean exported = PreRebootBackup.wasExported(this, latestBackup);
             stageState.setText(latestBackup.build + " · 目标槽 " + latestBackup.target + (exported
                     ? "\n四个原始镜像已导出。接下来按原流程用副本处理 init_boot。重启后返回助手。"
                     : "\n四个原始镜像已备份。先导出并保留原件，修补 init_boot 时用副本。"));
             action(exported ? "查看原始备份" : "查看并导出备份", this::openBackup);
-            backupLink.setVisibility(View.GONE);
             return;
         }
         RootCollector.CaptureIdentity capture = null;
@@ -1811,10 +1822,14 @@ public final class MainActivity extends Activity {
             stageState.setText(intakeLabel(intake) + ("PENDING".equals(intake)
                     ? "\n在前台自动查询回执。返回助手时会继续。"
                     : "\n详细结果可在记录中查看。"));
-            if (!"PENDING".equals(intake)) action("查看接收记录", () -> selectTab(1));
+            if (!"PENDING".equals(intake)) action("查看接收记录", () -> {
+                recordsExpanded = true;
+                selectTab(1);
+                refresh();
+                recordsScroll.smoothScrollTo(0, 0);
+            });
             return;
         }
-        StageClient.State state = latestStage;
         if (state != null && liveOsVersion.equals(state.build)) {
             stageState.setText(state.title() + "\n" + state.build + "\n" + state.next());
             switch (state.stage) {
@@ -1853,15 +1868,6 @@ public final class MainActivity extends Activity {
                     stageState.setText("功能版候选待真机验证。\n检查启用的功能，持久安装并验证稳定后，再人工确认晋升 LKG。");
                     action("查看功能版构建", () -> openStageRun(state.json.optLong("custom_run_id")));
                     break;
-                case "LKG_ARCHIVED":
-                    action("重启前备份", this::openBackup);
-                    backupLink.setVisibility(View.GONE);
-                    break;
-                case "NO_NEW_OTA":
-                    stageState.setText("当前版本暂无待处理的 OTA。\n更新器显示「立即重启」时，可以先备份。");
-                    action("重启前备份", this::openBackup);
-                    backupLink.setVisibility(View.GONE);
-                    break;
                 default:
                     stageDetails.setVisibility(View.GONE);
                     action("查看进度详情", this::showOtaDetails);
@@ -1882,11 +1888,43 @@ public final class MainActivity extends Activity {
         if (stageError != null) next += "\nGitHub 核验暂未完成：" + safeMessage(stageError);
         boolean backupMatches = latestBackup != null && liveOsVersion.equals(latestBackup.build)
                 && liveSlotLabel.equals(latestBackup.target);
-        stageState.setText(next + (backupMatches
-                ? "\n已匹配重启前备份。恢复应用 Root 授权后，检查并采集当前系统。"
-                : "\n如果已重启到新版本，可检查并采集。更新器还在等待重启时，先备份。"));
-        action(store.hasToken() ? "检查并采集" : "设置 GitHub 连接",
-                store.hasToken() ? this::startCapturePreflight : () -> selectTab(2));
+        if (state != null || backupMatches) {
+            stageState.setText(next + "\n确认助手已获 Root 授权后，采集当前系统。");
+            action(store.hasToken() ? "检查并采集" : "设置 GitHub 连接",
+                    store.hasToken() ? this::startCapturePreflight : () -> selectTab(2));
+        } else {
+            stageState.setText(next + "\n暂无已确认的 OTA 待办。");
+        }
+    }
+
+    static boolean noOtaAction(StageClient.State state, String build) {
+        return state != null && state.build.equals(build)
+                && ("LKG_ARCHIVED".equals(state.stage) || "NO_NEW_OTA".equals(state.stage));
+    }
+
+    private String captureStatus(String state, boolean dispatched) {
+        if (!dispatched) return "已上传 · 接收通知待发送";
+        switch (state) {
+            case "ACCEPTED": case "ALREADY_CURRENT": return "GitHub 已接收这份采集包";
+            case "REVIEW_REQUIRED": return "已接收 · 等待人工核对";
+            case "REJECTED": return "这份采集包未被接收";
+            default: return "已上传 · 等待 GitHub 接收";
+        }
+    }
+
+    private void showCaptureDetails() {
+        File file = selectedFile();
+        if (file == null) return;
+        SecretStore.FileInfo info = new SecretStore.FileInfo(file.getAbsolutePath(), file.length());
+        String detail = file.getName() + "\n\n" + captureIdentityLabel(file)
+                + "\n大小 " + size(file.length());
+        if (store.isUploaded(info)) {
+            detail += "\n\nRelease #" + store.lastReleaseId() + " · 附件 #" + store.lastAssetId()
+                    + "\nSHA-256 " + store.uploadedSha256(info)
+                    + "\n\n" + intakeLabel(store.intakeState());
+        }
+        new AlertDialog.Builder(this).setTitle("采集详情").setMessage(detail)
+                .setPositiveButton("关闭", null).show();
     }
 
     private void showOtaDetails() {
