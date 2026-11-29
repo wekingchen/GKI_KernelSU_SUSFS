@@ -169,27 +169,17 @@ jobs:
           assert pointer["full_parity_lkg_promoted"] is False
           assert lkg["status"] == "USER_PROMOTED_OTA_LKG"
           assert lkg["generation"] >= 6
-          assert lkg["stock_build"] == "OS4.0.6.0.XBLCNXM"
-          if pointer["build"] == "OS4.0.8.0.XBLCNXM":
-              import importlib.util
-              spec = importlib.util.spec_from_file_location("router", root / "scripts/xiaomi-os4/ota-development-pointer.py")
-              router = importlib.util.module_from_spec(spec)
-              spec.loader.exec_module(router)
-              assert router.pointer_check(pointer, record, fixture)[0] == pointer["build"]
-              assert not router.persistent_compat_unlocked(root / ".github/config/ota-lkg-current.json", root / ".github/config/ota-verified/OS4.0.6.0.XBLCNXM/persistent-candidate.json", record)
-              print("PANDORA_408_COMPAT_BASELINE=NONFLASH; PERSISTENT_GATE=BLOCKED")
-          anchor = lkg if lkg["generation"] == 6 else json.loads(
-              (root / ".github/config/ota-lkg-history/gen6.json").read_text()
-          )
-          assert anchor["generation"] == 6
-          assert anchor["stock_build"] == lkg["stock_build"]
-          assert anchor["gki_commit"] == lkg["gki_commit"]
-          assert persistent["status"] == "PASS_TWO_TRUE_DEVICE_PERSISTENT_REBOOTS_LKG_READY"
-          assert persistent["actual_persistent_install_verified"] is True
-          assert persistent["lkg_promotion"] is True
-          assert persistent["feature_workflow_run_id"] == anchor["source_run_id"]
-          assert persistent["feature_image_sha256"] == anchor["image_sha256"]
-          assert persistent["package_sha256"] == anchor["anykernel_sha256"]
-          print("PANDORA_406_COMPAT_BASELINE=NONFLASH")
-          print("PANDORA_406_PERSISTENT_CUSTOM_MECHANISM=UNLOCKED_BY_GEN6")
+          import importlib.util
+          spec = importlib.util.spec_from_file_location("router", root / "scripts/xiaomi-os4/ota-development-pointer.py")
+          router = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(router)
+          assert router.pointer_check(pointer, record, fixture)[0] == pointer["build"]
+          build = pointer["build"]
+          same_ota_proof = root / ".github/config/ota-verified" / build / "persistent-candidate.json"
+          if lkg["stock_build"] == build:
+              assert router.persistent_compat_unlocked(root / ".github/config/ota-lkg-current.json", same_ota_proof, record)
+              print("PERSISTENT_CUSTOM_MECHANISM=UNLOCKED_BY_SAME_OTA_LKG")
+          else:
+              assert not router.persistent_compat_unlocked(root / ".github/config/ota-lkg-current.json", same_ota_proof, record)
+              print("PERSISTENT_CUSTOM_MECHANISM=BLOCKED")
           PY

@@ -7,7 +7,7 @@ set -euo pipefail
 [[ "$CONFIRM_BOOT" == true && "$CONFIRM_PERSISTENT" == true && "$CONFIRM_RUNTIME" == true ]] || exit 2
 [[ "$SOURCE_RUN_ID" =~ ^[1-9][0-9]*$ && "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 2
 [[ "$PROMOTION_ROUTE_MODE" == "ota-compat-custom" ]] || {
-  echo "::error::draft recovery is limited to the exact OS406 COMPAT-CUSTOM route"; exit 2;
+  echo "::error::draft recovery is limited to the verified same-OTA COMPAT-CUSTOM route"; exit 2;
 }
 cd "$(dirname "$0")/../.."
 BASE_SHA="$(git rev-parse HEAD)"

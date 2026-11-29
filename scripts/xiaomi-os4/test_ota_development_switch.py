@@ -428,6 +428,23 @@ class Compatibility408(unittest.TestCase):
         self.assertFalse(router.persistent_compat_unlocked(
             source / ".github/config/ota-lkg-current.json",
             source / ".github/config/ota-verified/OS4.0.6.0.XBLCNXM/persistent-candidate.json", r))
+        import tempfile
+        import copy
+        lkg = json.loads((source / ".github/config/ota-lkg-current.json").read_text())
+        proof = base / "persistent-candidate.json"
+        if proof.is_file() and lkg.get("stock_build") == r["stock_build"]:
+            self.assertTrue(router.persistent_compat_unlocked(source / ".github/config/ota-lkg-current.json", proof, r))
+            with tempfile.TemporaryDirectory() as t:
+                p=Path(t)/"proof.json"
+                original=json.loads(proof.read_text())
+                for key,value in (("package_sha256","0"*64),("actual_persistent_install_verified",False)):
+                    obj=copy.deepcopy(original); obj[key]=value
+                    p.write_text(json.dumps(obj))
+                    self.assertFalse(router.persistent_compat_unlocked(source / ".github/config/ota-lkg-current.json", p, r))
+                obj=copy.deepcopy(original)
+                obj["second_true_device_persistent_reboot"]["boot_partition_sha256"]="0"*64
+                p.write_text(json.dumps(obj))
+                self.assertFalse(router.persistent_compat_unlocked(source / ".github/config/ota-lkg-current.json", p, r))
         for k, v in (("stock_input_sha256", "0"*64), ("compatibility_boot_sha256", "0"*64),
                      ("safe_to_flash", True), ("stock_build", "OS4.0.9.0.XBLCNXM")):
             with self.assertRaises(SystemExit):
