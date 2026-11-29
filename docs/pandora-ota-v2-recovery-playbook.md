@@ -20,6 +20,14 @@
 6. **开发者真正解决问题后，重新产生新的候选。** 如果只是采集器漏掉了早期模块，应修正来源/解析并使用新的完整输入重跑门禁；如果是内核 ABI 不兼容，应在 pandora 隔离代码中改正后，重新编出绑定同 OTA 的 Image、Module.symvers 并重新进行 OEM 静态校验。**不允许只对同一未修改候选重复运行一次，就声称问题已经解决。**
 7. **新候选全部静态通过后仍需真机操作。** 用户电脑执行临时 `fastboot boot`、检查 Root/SUSFS/NoMount、BBG LSM、Re-Kernel、DroidSpaces、zram/zsmalloc 来源；持久化验证后，由用户明确确认是否晋升新版 LKG。
 
+## 已审核解析修复的自动复查
+
+`dev` 中的 `.github/config/pandora-ota-recheck.json` 有变更时，复查工作流可接续一次已核验的诊断。当前未提交生产复查记录。只有完整只读证据、经审核的 checker 修复、相同 Build 和 stock SHA、原 GKI 永久归档可验证时才进入复查。
+
+记录包含 `schema=pandora-ota-recheck-v1`、`review_run_id`、`evidence_sha256`、`fix_commit` 和 `action`。可用的 `action` 是 `STOCK_INPUT_INTEGRITY` 或 `VENDOR_BOOT_PROVIDER_GRAPH`。修复提交必须比原阻断来源新，且实际修改 OEM checker。记录提交与已审核修复之间只允许增加或更新这份记录。复查工作流锁定调度时的 dev 提交，并对相同输入、证据和修复去重。
+
+复查复用 byte-for-byte 校验过的归档 GKI，重新执行完整 OEM ABI/KMI 检查。若需要改 Binder、内核编译配置、模块选择或重新编译 Image，仍按上面的人工适配路线处理。即使复查静态通过，也只生成待临时启动验证的候选。
+
 ## 审计的强制边界
 
 - 任一阶段 `BLOCKED` 都不生成可测 boot、不会自动 `fastboot flash`、不会自动晋升 LKG。

@@ -1,6 +1,6 @@
 # 小米 17 Pro OS4：当前功能与文档入口
 
-最后核对：2026-11-23。**小米 17 Pro（pandora）当前稳定版为 OS4.0.6.0.XBLCNXM / Gen7**，已在真机使用并发布长期备份。OTA 助手最新代码版为 **0.14.2-dev**；基础页面的真机验收来自 0.14.1-dev，新增诊断加固仍待新 OTA 实机验证；下一次新 OTA 如果出现 ABI 阻断，诊断补采的完整手机实测仍待发生。所有操作以仓库 `dev` 的最新代码为准。
+当前稳定归档为 **OS4.0.8.0.XBLCNXM / Gen8**。OTA 助手 `0.15.0-dev` 在工作台增加「本次 OTA」流程和重启前四镜像备份；真机验收状态以对应版本的实机记录为准。
 
 ## 先确定你要做什么
 
@@ -11,10 +11,10 @@
 | 新 OTA 后采集、上传、测试反馈 | [OTA 操作指南](xiaomi-17-pro-os4-firmware-upgrade-stock-input-guide.md) | 手机 App 为主，Windows/网页为备用 |
 | 了解服务端如何建候选和固化基线 | [OTA 自动化说明](xiaomi-17-pro-os4-ota-auto-baseline.md) | 区分上传、接收、ABI、真机反馈与开发基线 |
 | 日常选功能编译、查当前稳定版 | [LKG 与上游策略](xiaomi-17-pro-os4-full-parity-lkg.md) | 自定义追新；LKG 锁定用户确认的精确版本 |
-| 下载、验证或恢复已归档稳定包 | [LKG 长期恢复](xiaomi-17-pro-os4-lkg-release-archive.md) | 当前 OS4.0.6 Gen 7，旧 Gen 6/Gen 5/Gen 4 历史原件继续留存 |
+| 下载、验证或恢复已归档稳定包 | [LKG 长期恢复](xiaomi-17-pro-os4-lkg-release-archive.md) | 当前 OS4.0.8 Gen8，旧 Gen 7 等历史原件继续留存 |
 | 将真正稳定使用的自定义内核标为 LKG | [跨 OTA 晋升与归档](xiaomi-17-pro-os4-cross-ota-lkg.md) | 唯一晋升入口自动识别 R62 / 新 OTA |
 | 红米 K50 Pro 的通用构建修复 | [隔离修复与自动跟进](generic-custom-build-fork.md) | 独立于 pandora；当前路由为 fork |
-| App 详细使用、权限和签名 | [OTA 助手说明](../tools/pandora-ota-companion/README.md) | 0.14.2-dev：保留原三页 UI，新增任务存在性门禁、证据排查建议和 Draft 恢复；0.14.1-dev 真机基础回归已通过 |
+| App 详细使用、权限和签名 | [OTA 助手说明](../tools/pandora-ota-companion/README.md) | 重启前备份、工作台下一步提示、诊断跟踪与原有签名升级说明 |
 
 前三阶段审计整改与恢复入口见 [2026-11-02 整改说明](pandora-os4-audit-stages-2026-11-02.md)。**D02 软件修订的独立实机证据**见 [2026-11-15 D02 验收记录](pandora-ota-d02-real-device-2026-11-15.md)。
 
@@ -22,7 +22,7 @@
 
 | 项目 | 已确认的状态 |
 | --- | --- |
-| 当前 LKG（核对日快照） | **OS4.0.6.0.XBLCNXM / Gen 7**；已验证自定义来源 Run 45124613997，Gen7 已通过受控恢复晋升；真机来源以用户实际确认的原包为准 |
+| 当前 LKG | **OS4.0.8.0.XBLCNXM / Gen8**，功能内核 #43 经两次持久重启和功能检查，已完成晋升 #10 |
 | LKG 复现、归档 | Gen7 严格复现（配置、Module.symvers 与归一化 Image）及 10 项资产完整性校验通过；公开 Release `pandora-os4-lkg-gen7`，原始真机确认包与 CI-only 复现包严格分开 |
 | App 已有真机功能（历史） | 0.10.x 的 Root、采集、上传、同版本自定义 boot 安全拒收、查看草稿及本地安全删除当时已经确认 |
 | OTA 助手 0.14.1-dev 当前真机基础回归 | 工作台、记录、设置、Root 和 GitHub 连接已由用户在 pandora 实机确认；[详情](pandora-ota-v2-phase4-real-device-smoke-2026-11-23.md)。过去 0.13.0 的权限及 Gen4 读取记录见[历史验收](pandora-ota-real-device-verification-2026-11-02.md)；真正下次 ABI 阻断补采仍待验证 |
@@ -31,16 +31,16 @@
 | 自定义功能 | BakaSU/SUSFS/NoMount/DroidSpaces/NTSync/BBG/Re-Kernel/网络增强/CVE 按菜单选择；ZRAM/LZ4K/LZ4KD 自定义后端尚未作为菜单功能交付 |
 | 明确不提供 | App 执行 fastboot/flash、后台断点续传、自动把测试成功晋升为 LKG、自动删除远端采集证据 |
 
-当前新 OTA 稳定身份以 [Gen 7 当前指针](../.github/config/ota-lkg-current.json) 为准；历史 R62 的 [Gen 4/旧指针](../.github/config/pandora-os4-full-parity-lkg.env) 仅作为旧版恢复证据，不应当覆盖当前新 OTA 身份。内核 KMI `android16-6` 不等于手机用户空间一定是 Android 16。
+当前新 OTA 稳定身份以 [当前稳定版指针](../.github/config/ota-lkg-current.json) 为准；历史 R62 的 [Gen 4/旧指针](../.github/config/pandora-os4-full-parity-lkg.env) 仅作为旧版恢复证据，不应当覆盖当前新 OTA 身份。内核 KMI `android16-6` 不等于手机用户空间一定是 Android 16。
 
 ## App 当前操作范围
 
 1. 设置仓库和加密 PAT。采集/上传需要 Contents 读写；手机提交真机反馈另需 Actions 读写。
-2. 新 OTA 先离线保存同版本原始 `init_boot.img`，修补同版本镜像取得 Root，再让 App 采集。
+2. 小米更新器显示「立即重启」时，先在助手「重启前备份」保存目标槽四镜像并导出。完成原有 Root 恢复步骤并启动到新版本后，从工作台开始采集。
 3. 采集实际目录空间小于 1 GiB 阻止，1 GiB 至不足 2 GiB 警告；每次采集/上传前在线验证 GitHub 真实写权限。
 4. 如更新器显示 D02 而系统属性不带 Dxx，使用一次性手工修订号确认；真实 Build 不变。上传到 Draft 后，前台跟踪 PENDING / ACCEPTED / ALREADY_CURRENT / REVIEW_REQUIRED / REJECTED；Dxx 的 REVIEW_REQUIRED 只保存证据，不触发内核编译。
 5. 电脑临时启动待测 boot，手机实际测试后，在工作台「真机测试反馈」读取五项信息并提交原工作流；无需测试前登记或开机监听。
-6. 在工作台「OTA 全链路状态」刷新已核验的 GKI / ABI / 待测 / 基线 / 自定义 / LKG 阶段；稳定态显示动态 Gen 与 GitHub 核验时间。若确实 ABI 阻断且存在同一 Run 的已核验只读任务，0.14.2-dev 才会在状态卡出现「查看补采建议」，进入不改动原三页导航的原生二级页：只读采集、人工预览同意、独立 Draft 审核；没有新 ABI 阻断不需要额外操作。
+6. 工作台「本次 OTA」在前台核验 GitHub 进度和下一步。兼容性阻断且同一来源确实有只读任务时，可直接开始补采。审核通过后由仓库端处理兼容性问题。
 7. 本地 ZIP 仅在通知成功、接收终态、远端与本地哈希核验通过后由用户主动删除；不会顺带删除远端附件。
 
 已独立冻结的 [OS4.0.6 历史 OEM ABI 原件](https://github.com/wekingchen/GKI_KernelSU_SUSFS/releases/tag/pandora-ota-v2-os406-raw-stock-reference) 用于真实 BLOCKED 回放，与未来 OTA 固定输入严格隔离；不提供刷机授权。

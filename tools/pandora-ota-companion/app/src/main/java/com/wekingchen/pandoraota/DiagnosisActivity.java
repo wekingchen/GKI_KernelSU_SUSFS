@@ -30,6 +30,10 @@ public final class DiagnosisActivity extends Activity {
     private long reviewRunId;
     private CheckBox reviewed;
     private boolean busy,previewed;
+    private boolean foreground, reviewTerminal;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable pollReview = this::refreshReview;
+    private long reviewDelay = 5000;
     private String errorText="";
 
     @Override public void onCreate(Bundle state) {
@@ -101,7 +105,7 @@ public final class DiagnosisActivity extends Activity {
     private String token()throws Exception{return secrets.loadToken();}
     private void loadTask(){
         if(busy)return;
-        currentTask=null;evidence=null;receipt=null;reviewRunId=0;previewed=false;
+        currentTask=null;evidence=null;receipt=null;reviewRunId=0;previewed=false;reviewTerminal=false;
         reviewed.setChecked(false);
         taskInfo.setText("正在核验当前 GitHub 来源与待补充的证据…");
         taskInfo.setTextColor(INK);
@@ -135,6 +139,7 @@ public final class DiagnosisActivity extends Activity {
                         "GitHub 已确认附件并收到审核通知。请查看核验记录，仍不代表 ABI 通过。":
                         "GitHub 草稿附件已保存；审核通知尚未确认，点击下方重新通知。");
                 renderControls();
+                scheduleReview(0);
             });
             return "已核验诊断来源";
         });
@@ -223,9 +228,10 @@ public final class DiagnosisActivity extends Activity {
                 if(isFinishing()||isDestroyed()||currentTask!=selected)return;
                 receipt=r;reviewRunId=0;saveSession();
                 uploadInfo.setText(r.dispatched?
-                        "诊断证据已上传并通知审核。\n点击「刷新审核状态」查看结果；这不是 ABI 通过。" :
+                        "诊断证据已上传并通知审核。停留在本页时会自动跟踪。" :
                         "GitHub 已确认草稿附件，但通知审核失败或结果未知。\n请使用下方「重新通知」，不要再次上传。");
                 reviewed.setChecked(false);renderControls();
+                scheduleReview(0);
             });
             return "已保存到 GitHub 诊断草稿";
         });
@@ -240,29 +246,118 @@ public final class DiagnosisActivity extends Activity {
                 receipt=new DiagnosisUploader.Receipt(r.releaseId,r.assetId,r.sourceRun,
                         r.sha,r.releaseUrl,r.tag,true);
                 saveSession();
-                uploadInfo.setText("已通知 GitHub 审核。点击「刷新审核状态」查看结果；这不是 ABI 通过。");
+                uploadInfo.setText("已通知 GitHub 审核。停留在本页时会自动跟踪。");
                 renderControls();
+                scheduleReview(0);
             });
             return "已通知只读审核工作流";
         });
     }
+    private void scheduleReview(long delay) {
+        handler.removeCallbacks(pollReview);
+        if (foreground && !reviewTerminal && receipt != null && receipt.dispatched)
+            handler.postDelayed(pollReview, delay);
+    }
+
     private void refreshReview(){
+        handler.removeCallbacks(pollReview);
+        if (busy) {
+            scheduleReview(5000);
+            return;
+        }
         DiagnosisUploader.Receipt current=receipt;
         DiagnosisClient.Task task=currentTask;
         if(current==null||!current.dispatched||task==null)return;
         run("正在核验 GitHub 审核结果…",()->{
-            DiagnosisReviewClient.Status status=new DiagnosisReviewClient(secrets.repo(),token())
-                    .latest(current,task);
+            DiagnosisReviewClient.Status status;
+            try {
+                status = new DiagnosisReviewClient(secrets.repo(), token()).latest(current, task);
+            } catch (FeedbackClient.ApiException error) {
+                if (error.status == 403) {
+                    recordReview(this, current, task, "ACCESS_DENIED");
+                    throw new java.io.IOException(
+                            "GitHub 拒绝读取审核记录（403）。请在设置核对令牌的 Actions 读取权限及用量限制，再点「刷新审核状态」。原草稿已保留。", error);
+                }
+                runOnUiThread(() -> scheduleReview(60000));
+                throw error;
+            } catch (Exception error) {
+                runOnUiThread(() -> scheduleReview(60000));
+                throw error;
+            }
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||receipt!=current||currentTask!=task)return;
                 reviewRunId=status.runId;
+                reviewTerminal = "FAILED".equals(status.state) || "REVIEW_REQUIRED".equals(status.state);
+                if (reviewTerminal) {
+                    recordReview(this, current, task, status.state);
+                }
                 uploadInfo.setText("审核状态："+status.description);
                 uploadInfo.setTextColor("FAILED".equals(status.state)?WARNING:INK);
                 renderControls();
+                scheduleReview(reviewDelay);
+                reviewDelay = Math.min(60000, reviewDelay * 2);
             });
             return "已读取可信审核状态";
         });
     }
+    private static String reviewKey(long run, String stockSha, long asset) {
+        return run + ":" + stockSha + ":" + asset;
+    }
+
+    private static void recordReview(Context context, DiagnosisUploader.Receipt receipt,
+                                     DiagnosisClient.Task task, String state) {
+        context.getSharedPreferences("diagnostic_local", MODE_PRIVATE).edit()
+                .putString("review_key", reviewKey(receipt.sourceRun, task.stockSha, receipt.assetId))
+                .putString("review_state", state).apply();
+    }
+
+    private static JSONObject boundReceipt(Context context, StageClient.State stage) throws JSONException {
+        android.content.SharedPreferences data = context.getSharedPreferences("diagnostic_local", MODE_PRIVATE);
+        JSONObject session = new JSONObject(data.getString("current", ""));
+        long run = stage.json.optLong("source_run_id");
+        if (session.optLong("run") != run || !stage.build.equals(session.optString("build"))
+                || !stage.json.optString("stock_input_sha256").equals(session.optString("stock_sha"))
+                || !stage.json.optString("source_head_sha").equals(session.optString("head"))) return null;
+        JSONObject receipt = session.optJSONObject("receipt");
+        if (receipt == null || receipt.optLong("source_run") != run || receipt.optLong("release_id") <= 0
+                || receipt.optLong("asset_id") <= 0 || !receipt.optString("sha").matches("[a-f0-9]{64}")
+                || !receipt.optString("tag").matches("pandora-ota-diagnostic-" + run + "-[a-f0-9]{32}"))
+            return null;
+        return receipt;
+    }
+
+    static String savedReview(Context context, StageClient.State stage) {
+        try {
+            JSONObject receipt = boundReceipt(context, stage);
+            if (receipt == null || !receipt.optBoolean("dispatched")) return receipt == null ? "" : "UNNOTIFIED";
+            String key = reviewKey(receipt.getLong("source_run"), stage.json.optString("stock_input_sha256"),
+                    receipt.getLong("asset_id"));
+            android.content.SharedPreferences data = context.getSharedPreferences("diagnostic_local", MODE_PRIVATE);
+            return key.equals(data.getString("review_key", "")) ? data.getString("review_state", "PENDING") : "PENDING";
+        } catch (JSONException error) {
+            return "";
+        }
+    }
+
+    static void refreshSavedReview(Context context, StageClient.State stage, String repo, String pat)
+            throws Exception {
+        if (!"PENDING".equals(savedReview(context, stage))) return;
+        JSONObject item = boundReceipt(context, stage);
+        if (item == null || !item.optBoolean("dispatched")) return;
+        DiagnosisClient.Task task = new DiagnosisClient(repo, pat).load(stage);
+        DiagnosisUploader.Receipt receipt = new DiagnosisUploader.Receipt(item.getLong("release_id"),
+                item.getLong("asset_id"), item.getLong("source_run"), item.getString("sha"),
+                "", item.getString("tag"), true);
+        try {
+            DiagnosisReviewClient.Status review = new DiagnosisReviewClient(repo, pat).latest(receipt, task);
+            if ("REVIEW_REQUIRED".equals(review.state) || "FAILED".equals(review.state))
+                recordReview(context, receipt, task, review.state);
+        } catch (FeedbackClient.ApiException error) {
+            if (error.status == 403) recordReview(context, receipt, task, "ACCESS_DENIED");
+            else throw error;
+        }
+    }
+
     private void openReview(){
         if(reviewRunId<=0)return;
         startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(
@@ -391,5 +486,18 @@ public final class DiagnosisActivity extends Activity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(top);return p;
     }
     private int dp(int value){return Math.round(value*getResources().getDisplayMetrics().density);}
+    @Override protected void onStart() {
+        super.onStart();
+        foreground = true;
+        reviewDelay = 5000;
+        scheduleReview(0);
+    }
+
+    @Override protected void onStop() {
+        foreground = false;
+        handler.removeCallbacks(pollReview);
+        super.onStop();
+    }
+
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 }

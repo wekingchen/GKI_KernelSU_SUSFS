@@ -1,6 +1,6 @@
 # 本仓库工作流怎么用（2026-11-23）
 
-> 先说结论：**日常主要点两个按钮——「小米 17 Pro OS4 / 自定义内核」和「晋升真机稳定内核为 LKG」**。新系统升级先用手机上的 OTA 助手；其他大多数流程由 GitHub 自动运行，平时不用手动点。当前稳定版是 **OS4.0.6.0.XBLCNXM / Gen7**。
+> 先说结论：**日常主要点两个按钮——「小米 17 Pro OS4 / 自定义内核」和「晋升真机稳定内核为 LKG」**。新系统升级先用手机上的 OTA 助手；其他大多数流程由 GitHub 自动运行，平时不用手动点。当前稳定版以 [指针](../.github/config/ota-lkg-current.json) 为准。
 
 这里列的是本仓库自己新增的工作流。上游 `zzh20188/GKI_KernelSU_SUSFS` 原有工作流保持原样，以便持续同步；别因为它们名字相近就删掉。
 
@@ -10,8 +10,8 @@
 | --- | --- | --- |
 | 系统没升级，只想换 Root/SUSFS/NoMount 等功能 | [自定义内核](../.github/workflows/xiaomi-sm8850-os4-custom.yml) | 编出可供验证的新包；**成功编译不等于已验证可刷** |
 | 已经在手机上测试并长期使用某一次自定义构建，功能都正常 | [晋升为稳定版 LKG](../.github/workflows/xiaomi-sm8850-os4-promote-lkg.yml) | 填原构建 Run ID，勾选启动、持久安装、功能正常三项；后台严格复现并归档 |
-| 手机系统真正更新了 | 手机上打开 **OTA 助手**（[使用说明](../tools/pandora-ota-companion/README.md)） | 保留原版 `init_boot.img` → 同版本取得 Root → 只读采集上传；后续工作流自动接棒 |
-| 自动处理停在 OEM ABI 阻断 | 在 OTA 助手的状态卡点**「查看补采建议」** | 按页面提示做有限的只读补采，人工预览确认后上传；**不会自动解除阻断** |
+| 手机系统真正更新了 | 手机上打开 **OTA 助手**（[使用说明](../tools/pandora-ota-companion/README.md)） | 重启前备份目标槽四镜像 → 重启并恢复 Root → 只读采集上传；后续工作流自动接棒 |
+| 自动处理停在 OEM ABI 阻断 | 在 OTA 助手的状态卡点**「开始只读补采」** | 按页面提示做有限的只读补采，人工预览确认后上传；**不会自动解除阻断** |
 | 自动接入、候选或归档异常 | 先看 [故障恢复说明](xiaomi-17-pro-os4-firmware-upgrade-stock-input-guide.md) | 核对来源和 SHA，再决定是否手动触发恢复 |
 
 ## OTA 助手背后自动运行的流程（通常不用点）
@@ -22,6 +22,7 @@
 | [OTA 自动候选](../.github/workflows/xiaomi-sm8850-os4-ota-auto-candidate.yml) | 新输入入库后构建 GKI 候选，做 OEM ABI 检查；不通过就阻断，绝不自动刷机 |
 | [OTA 真机测试反馈](../.github/workflows/xiaomi-sm8850-os4-ota-test-feedback.yml) | App 里人工确认后调用，验证 Run/镜像 SHA 和启动信息，保存可复现的开发基线；不是晋升 LKG |
 | [OTA 诊断补采审核](../.github/workflows/pandora-os4-ota-diagnostic-intake.yml) | 仅接收用户确认的独立诊断草稿，核对证据后标记**待人工分析**；不改 OEM ABI 结果 |
+| [已审核的 OTA 复查](../.github/workflows/pandora-os4-ota-v2-recheck.yml) | 仓库端确认解析修复后，锁定同一 OTA 和原 GKI，重新执行 OEM ABI 检查 |
 | [可信阶段状态](../.github/workflows/pandora-os4-stage-status.yml) | 生成手机工作台看到的 GKI / ABI / 待测 / 稳定状态；已核实能正确显示 Gen7 |
 | [LKG 复现（历史 R62）](../.github/workflows/xiaomi-sm8850-os4-lkg.yml) | 仅旧 R62 晋升路线可能用到的后台接力，**不是现在让你手动运行的构建入口** |
 | [LKG 长期归档（历史 R62）](../.github/workflows/xiaomi-sm8850-os4-archive-lkg-release.yml) | 旧 R62 复现成功后归档；OS4.0.6 Gen7 的归档由统一晋升入口完成 |

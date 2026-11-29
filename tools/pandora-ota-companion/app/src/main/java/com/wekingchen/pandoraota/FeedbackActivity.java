@@ -33,6 +33,8 @@ public final class FeedbackActivity extends Activity {
     private long generation;
     private final Runnable pollTask=() -> pollSubmission(false);
 
+    static final String SOURCE_RUN = "pandora.source_run";
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);secrets=new SecretStore(this);store=new FeedbackStore(this);submission=store.submission();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -96,7 +98,16 @@ public final class FeedbackActivity extends Activity {
         });
         Button history=button("历史反馈",false);receipt.addView(history,space(8));history.setOnClickListener(v->showHistory());
         restore();renderEvidence();renderControls();
-        if(!pending())readEvidence();
+        if (!pending()) {
+            long expected = getIntent().getLongExtra(SOURCE_RUN, 0);
+            String savedRun = runField.getText().toString().trim();
+            if (expected > 0 && (savedRun.isEmpty() || savedRun.equals(Long.toString(expected)))) {
+                runField.setText(Long.toString(expected));
+                loadCandidate();
+            } else {
+                readEvidence();
+            }
+        }
     }
     private FeedbackClient client(){return new FeedbackClient(secrets.repo(),loadToken());}
     private String loadToken(){try{return secrets.loadToken();}catch(Exception e){throw new IllegalStateException("无法读取加密令牌，请在设置中重新保存",e);}}

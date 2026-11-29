@@ -17,6 +17,7 @@ WORKFLOWS = [
     ".github/workflows/pandora-os4-ota-diagnostic-intake.yml",
     ".github/workflows/pandora-os4-ota-v2-evidence-replay.yml",
     ".github/workflows/pandora-os4-stage-status.yml",
+    ".github/workflows/pandora-os4-ota-v2-recheck.yml",
 ]
 
 

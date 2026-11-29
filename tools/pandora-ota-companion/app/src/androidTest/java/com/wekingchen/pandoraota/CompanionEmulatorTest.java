@@ -191,16 +191,14 @@ public class CompanionEmulatorTest {
             scenario.onActivity(activity -> {
                 try {
                     assertFalse(RootCollector.isPandora());
-                    Button collect = field(activity, "collectButton", Button.class);
+                    Button next = field(activity, "mainAction", Button.class);
                     Button root = field(activity, "rootButton", Button.class);
-                    Button upload = field(activity, "uploadButton", Button.class);
                     Button delete = field(activity, "deleteButton", Button.class);
-                    assertFalse(collect.isEnabled());
+                    assertEquals(android.view.View.GONE, next.getVisibility());
                     // Root diagnosis must be clickable even when capture is locked on non-pandora.
                     assertTrue(root.isEnabled());
                     TextView rootState = field(activity, "rootStatus", TextView.class);
                     assertTrue(rootState.getText().toString().contains("尚未检测"));
-                    assertFalse(upload.isEnabled());
                     assertFalse(delete.isEnabled());
                     assertTrue(field(activity, "tokenState", TextView.class).getText().length() > 0);
                 } catch (Exception e) {
@@ -237,8 +235,7 @@ public class CompanionEmulatorTest {
                     assertTrue(help.hasOnClickListeners());
                     assertTrue(tabs[0].performClick());
                     assertEquals(android.view.View.VISIBLE, work.getVisibility());
-                    Button upload = field(activity, "uploadButton", Button.class);
-                    assertFalse(upload.isEnabled());
+                    assertEquals(android.view.View.GONE, field(activity, "mainAction", Button.class).getVisibility());
                     assertTrue(field(activity, "taskSpinner", android.widget.ProgressBar.class)
                             .getVisibility() != android.view.View.VISIBLE);
                 } catch (Exception e) {

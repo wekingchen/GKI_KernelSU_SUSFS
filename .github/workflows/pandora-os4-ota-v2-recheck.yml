@@ -1,0 +1,31 @@
+name: "小米17 Pro OS4 / 按已审核修复复查 OTA"
+on:
+  push:
+    branches: [dev]
+    paths:
+      - ".github/config/pandora-ota-recheck.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: pandora-os4-ota-v2-recheck
+  cancel-in-progress: false
+
+jobs:
+  recheck:
+    if: github.repository == 'wekingchen/GKI_KernelSU_SUSFS' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: "按同 OTA 审核记录复查已归档 GKI"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/xiaomi-os4/dispatch-ota-v2-recheck.sh

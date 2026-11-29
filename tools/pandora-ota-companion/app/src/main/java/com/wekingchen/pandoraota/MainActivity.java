@@ -39,10 +39,11 @@ public final class MainActivity extends Activity {
     private static final int WHITE = Color.WHITE;
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ExecutorService stageWorker = Executors.newSingleThreadExecutor();
     private SecretStore store;
     private EditText repoField, tokenField;
     private CheckBox bootOption;
-    private Button saveButton, clearButton, rootButton, collectButton, uploadButton;
+    private Button saveButton, clearButton, rootButton;
     private Button deleteButton, openReleaseButton, chooseArchiveButton, retryNoticeButton, checkIntakeButton;
     private TextView tokenState, repoState, fileState, uploadStage, uploadNumbers, uploadSpeed;
     private TextView percent, receiptState, message, rootStatus;
@@ -65,9 +66,14 @@ public final class MainActivity extends Activity {
                 public void cancel(Runnable task) { handler.removeCallbacks(task); }
             }, worker);
     private String githubStatus = "未验证";
-    private TextView stageState, stageCheckedAt, stageDetails, feedbackHint;
-    private Button stageRefresh, stageSource, diagnosisButton;
-    private TextView preflightState;
+    private TextView stageState, stageCheckedAt, stageDetails;
+    private Button stageRefresh, mainAction, backupLink;
+    private StageClient.State latestStage;
+    private PreRebootBackup.Record latestBackup;
+    private Exception stageError;
+    private boolean stageLoading;
+    private long stageRequest;
+    private final Runnable refreshInForeground = this::refreshStage;
     private AlertDialog buildReminder;
 
     private volatile String liveOsVersion = "正在读取";
@@ -204,11 +210,7 @@ public final class MainActivity extends Activity {
         bootOption.setEnabled(false);
         bootOption.setVisibility(View.GONE);
 
-        collectButton = button("开始采集   →", true);
-        collectButton.setBackground(primaryGradientBackground());
-        LinearLayout.LayoutParams captureParams = new LinearLayout.LayoutParams(-1, dp(58));
-        captureParams.topMargin = dp(12);
-        work.addView(collectButton, captureParams);
+        int workbenchPosition = work.getChildCount();
 
         rootButton.setOnClickListener(v -> {
             rootStatus.setVisibility(View.VISIBLE);
@@ -237,9 +239,6 @@ public final class MainActivity extends Activity {
                 }
             });
         });
-        collectButton.setOnClickListener(v -> startCapturePreflight());
-        preflightState = text("采集前将检查空间、GitHub 连接与写权限", 11, MUTED, false);
-        work.addView(preflightState, blockParams(dp(8)));
 
         LinearLayout recentHeader = new LinearLayout(this);
         recentHeader.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -269,12 +268,6 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams currentFileParams = new LinearLayout.LayoutParams(0, -2, 1);
         currentFileParams.leftMargin = dp(14);
         fileRow.addView(fileState, currentFileParams);
-
-        uploadButton = button("上传到 GitHub", false);
-        uploadButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_external_simple, 0, 0, 0);
-        uploadButton.setCompoundDrawablePadding(dp(8));
-        recentCard.addView(uploadButton, blockParams(dp(15)));
-        uploadButton.setOnClickListener(v -> startUpload());
 
         LinearLayout progressHeader = new LinearLayout(this);
         progressHeader.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -325,42 +318,45 @@ public final class MainActivity extends Activity {
         workMetrics.addView(repoMetric, metricMidLp);
         workMetrics.addView(githubMetric, metricLastLp);
 
-        LinearLayout feedbackCard = surfaceCard(work, dp(18), dp(18));
-        feedbackCard.addView(sectionHeading("", "真机测试反馈", "电脑临时启动后，在手机完成检查与提交"));
-        Button feedbackButton = button("填写测试结果   →", false);
-        feedbackCard.addView(feedbackButton, blockParams(dp(14)));
-        feedbackButton.setOnClickListener(v -> startActivity(new Intent(this, FeedbackActivity.class)));
-        feedbackHint = text("仅在电脑临时启动新的待测镜像并完成实际测试后提交。", 11, MUTED, false);
-        feedbackCard.addView(feedbackHint, blockParams(dp(9)));
-
         LinearLayout stageCard = surfaceCard(work, dp(18), dp(18));
-        stageCard.addView(sectionHeading("", "OTA 全链路状态", "当前 GitHub 固定输入 · 来源校验后展示"));
-        stageState = text("尚未查询\n点击刷新，查看 GKI、ABI、待测、基线与 LKG 阶段。", 13, MUTED, false);
-        stageCard.addView(stageState, blockParams(dp(14)));
+        work.removeView(stageCard);
+        work.addView(stageCard, workbenchPosition, blockParams(dp(14)));
+        stageCard.addView(sectionHeading("", "本次 OTA", "查看当前进度和下一步操作"));
+        stageState = text("正在读取本机系统…", 14, INK, false);
+        stageCard.addView(stageState, blockParams(dp(12)));
         stageCheckedAt = text("", 11, MUTED, false);
-        stageCheckedAt.setVisibility(View.GONE);
-        stageCard.addView(stageCheckedAt, blockParams(dp(8)));
+        stageCard.addView(stageCheckedAt, blockParams(dp(7)));
+        mainAction = button("重启前备份", true);
+        mainAction.setBackground(primaryGradientBackground());
+        stageCard.addView(mainAction, blockParams(dp(12)));
+        backupLink = button("重启前备份 / 导出", false);
+        backupLink.setOnClickListener(v -> openBackup());
+        stageCard.addView(backupLink, blockParams(dp(8)));
         stageDetails = text("查看核验详情  ›", 12, TEAL, true);
-        stageDetails.setVisibility(View.GONE);
-        stageDetails.setClickable(true);
-        stageDetails.setFocusable(true);
         stageDetails.setPadding(dp(6), dp(8), dp(6), dp(8));
-        stageDetails.setBackground(touchBackground(Color.TRANSPARENT, dp(12)));
+        stageDetails.setOnClickListener(v -> showOtaDetails());
         stageCard.addView(stageDetails, blockParams(dp(8)));
-        stageRefresh = button("刷新可信状态", false);
-        stageCard.addView(stageRefresh, blockParams(dp(14)));
+        stageRefresh = button("重新核验状态", false);
         stageRefresh.setOnClickListener(v -> refreshStage());
-        diagnosisButton = button("查看补采建议   →", false);
-        diagnosisButton.setVisibility(View.GONE);
-        stageCard.addView(diagnosisButton, blockParams(dp(9)));
-        diagnosisButton.setOnClickListener(v ->
-                startActivity(new Intent(this, DiagnosisActivity.class)));
-        stageSource = button("查看状态来源   ↗", false);
-        stageSource.setVisibility(View.GONE);
-        stageCard.addView(stageSource, blockParams(dp(8)));
+        stageCard.addView(stageRefresh, blockParams(dp(8)));
 
         // Records — status-led, concise and action-oriented.
         records.addView(pageHeading("记录", "采集文件与 GitHub 记录"));
+        Button collectAgain = button("采集当前系统 / 软件修订", false);
+        records.addView(collectAgain, blockParams(dp(12)));
+        collectAgain.setOnClickListener(v -> {
+            if (!RootCollector.isPandora()) return;
+            if (!store.hasToken()) {
+                selectTab(2);
+                return;
+            }
+            selectTab(0);
+            startCapturePreflight();
+        });
+        collectAgain.setVisibility(RootCollector.isPandora() ? View.VISIBLE : View.GONE);
+        Button pastFeedback = button("填写测试结果", false);
+        pastFeedback.setOnClickListener(v -> startActivity(new Intent(this, FeedbackActivity.class)));
+        records.addView(pastFeedback, blockParams(dp(8)));
 
         LinearLayout recordOverview = new LinearLayout(this);
         recordOverview.setOrientation(LinearLayout.HORIZONTAL);
@@ -528,7 +524,7 @@ public final class MainActivity extends Activity {
 
         helpRow = settingRow(R.drawable.ic_guide_simple, "使用指南");
         TextView helpSub = (TextView) helpRow.getChildAt(1);
-        renderSettingRow(helpSub, "使用指南", "新 OTA → 采集 → 审计 → 待测 → LKG");
+        renderSettingRow(helpSub, "使用指南", "重启前备份 → 采集 → 兼容性检查 → 真机验证");
         aboutCard.addView(helpRow);
         helpRow.setOnClickListener(v -> showHelpGuide());
 
@@ -628,7 +624,7 @@ public final class MainActivity extends Activity {
                 if (deviceStatus != null && RootCollector.isPandora()) {
                     deviceStatus.setText(osVersion);
                 }
-                showBuildReminder(osVersion);
+                refresh();
                 if (capturePolicySub != null) {
                     renderSettingRow(capturePolicySub, "采集设置",
                             "活动 slot " + slotLabel + " · 只读完整采集");
@@ -708,8 +704,7 @@ public final class MainActivity extends Activity {
 
         guide.addView(text("这款 App 做什么", 17, INK, true), blockParams(dp(20)));
         guide.addView(text(
-                "系统更新到新的 HyperOS OTA 后，预检并读取当前活动 slot 的只读快照，"
-                + "交给 GitHub 建立同版本内核适配基线；电脑临时启动后，还能在手机读取信息、填表提交测试结果。App 不刷机，也不会自动晋升 LKG。",
+                "更新器显示等待重启时，先备份目标槽的四个镜像。重启后再从工作台采集正在运行的新系统，由 GitHub 检查兼容性。待测包就绪后，电脑临时启动，手机提交实际测试反馈。",
                 12, MUTED, false), blockParams(dp(7)));
 
         LinearLayout steps = vertical();
@@ -717,8 +712,8 @@ public final class MainActivity extends Activity {
         steps.setPadding(dp(15), dp(8), dp(15), dp(8));
         steps.setElevation(dp(1));
         guide.addView(steps, blockParams(dp(16)));
-        steps.addView(guideStep("1", R.drawable.ic_refresh_simple, "新 OTA 与原始镜像",
-                "先离线保存同版本原始 init_boot.img，再修补恢复 Root。新 build 提醒的「已了解」只代表读过说明，不代表已经备份。"));
+        steps.addView(guideStep("1", R.drawable.ic_refresh_simple, "安装完成，重启前先备份",
+                "从「本次 OTA」打开「重启前备份」，核对运行槽和目标槽。保存并导出四个镜像和 SHA-256 清单，再用 init_boot.img 副本处理 Root。此步无需 GitHub。"));
         steps.addView(guideDivider());
         steps.addView(guideStep("2", R.drawable.ic_key_simple, "配置与预检",
                 "设置仓库和 PAT：采集/上传需 Contents 读写，手机反馈另需 Actions 读写。设置可实时验证 GitHub；采集目录不足 1 GiB 阻止，1 GiB 至不足 2 GiB 警告。"));
@@ -730,10 +725,10 @@ public final class MainActivity extends Activity {
                 "前台自动查询 PENDING → ACCEPTED / ALREADY_CURRENT / REVIEW_REQUIRED / REJECTED，后台暂停、返回恢复。软件修订 Dxx 只保存人工确认的更新页证据；本机最近采集会显示软件 Dxx，不修改系统 Build，不替换内核输入。通知失败可重试，接收成功不代表 ABI 或开机通过。"));
         steps.addView(guideDivider());
         steps.addView(guideStep("5", R.drawable.ic_shield_simple, "ABI 阻断时按需补采",
-                "如果 OTA 全链路状态显示 ABI 阻断，工作台会出现「查看补采建议」。先查看 GitHub 已核验的任务，只读采集所需模块信息，预览并明确同意后再提交。若状态正常则无需补采，不会多出操作。"));
+                "工作台出现「开始只读补采」时，按提示读取该 OTA 需要的信息，预览确认后上传。留下审核页即可自动跟踪。证据核验完成后，仓库端再处理兼容性问题。"));
         steps.addView(guideDivider());
         steps.addView(guideStep("6", R.drawable.ic_repo, "电脑临时启动，手机反馈",
-                "候选和 OEM ABI 全绿后，由电脑 fastboot boot。手机测试后在工作台「真机测试反馈」选择候选，自动读取设备、build、启动状态、uname 和模块，人工确认功能并提交原工作流。"));
+                "工作台显示「查看待测包和步骤」后，先在电脑使用临时启动测试。实测后回同一入口填写结果，候选来源自动带入。旧候选反馈仍可从「记录」打开。"));
         steps.addView(guideDivider());
         steps.addView(guideStep("7", R.drawable.ic_shield_simple, "失败、恢复与重试",
                 "未能进入待测系统、恢复后才打开 App，选择恢复后失败，不能提交恢复环境冒充待测证据。响应未知先查原运行；两分钟仍未建立记录可重发同一反馈，服务器阻止重复处理。"));
@@ -771,11 +766,11 @@ public final class MainActivity extends Activity {
                 + "• 新候选预填 IMG SHA-256；旧候选需手填。build / uname / 启动完成不能证明电脑实际用了指定镜像，仍需你核对。\n"
                 + "• 本地清理要等上传确认、通知成功和接收终态，再在线核验远端与本地 SHA。REJECTED 不等于上传失败，符合条件后也可主动清理；远端附件不删除。\n"
                 + "• 真机反馈的模块全文留在本机草稿供查看，原工作流提交的是实际读数和人工确认；最近反馈历史保留 20 条。\n"
-                + "• 上传和查询请保持前台；目前没有后台断点续传。工作台「OTA 全链路状态」可刷新服务器已核验的阶段快照；这是当前固定输入的证据状态，并非逐秒编译进度。",
+                + "• 上传请保持前台。状态按最近一次核验显示，回到助手会继续查询。",
                 12, MUTED, false), blockParams(dp(7)));
 
         guide.addView(text("诊断补采与普通 OTA 采集的区别", 17, INK, true), blockParams(dp(20)));
-        guide.addView(text("正常的新 OTA 仍使用「开始采集」上传固件快照。只有 ABI 阻断时才进入二级页补采：不会重新打包 boot，也不会自动运行 GitHub 下发的命令。只读取少量已加载模块的状态和身份指纹；数据先预览、手动确认，再单独上传到 GitHub Draft，服务器只标记待审核，不会自动改写内核门禁或稳定 LKG。", 12, MUTED, false), blockParams(dp(7)));
+        guide.addView(text("重启并恢复 Root 后，点「检查并采集」上传固件快照。只有 ABI 阻断时才进入二级页补采：不会重新打包 boot，也不会自动运行 GitHub 下发的命令。只读取少量已加载模块的状态和身份指纹；数据先预览、手动确认，再单独上传到 GitHub Draft，服务器只标记待审核，不会自动改写内核门禁或稳定 LKG。", 12, MUTED, false), blockParams(dp(7)));
 
         guide.addView(text("如何理解全链路状态", 17, INK, true), blockParams(dp(20)));
         guide.addView(text("没有新 OTA ≠ 新待测包；GKI 已构建还需通过 OEM ABI。待测包已生成 / 等待真机测试只允许由电脑临时启动；开发基线已验证不代表自定义功能稳定。自定义内核待验证仍需人工测试，稳定 LKG 已长期归档才表示完成明确的稳定晋升。输入变化、附件过期或来源不匹配时，App 会停止展示结论并提示重新核验。", 12, MUTED, false), blockParams(dp(7)));
@@ -897,7 +892,7 @@ public final class MainActivity extends Activity {
         dialog.show();
     }
 
-    private void showBuildReminder(String osVersion) {
+    private void showBuildReminder(String osVersion, Runnable next) {
         if (!foreground || !RootCollector.isPandora() || isFinishing()) return;
         String identity = CapturePreflight.buildIdentity(osVersion, Build.FINGERPRINT);
         if (!CapturePreflight.buildChanged(store.acknowledgedBuild(), identity)
@@ -905,10 +900,13 @@ public final class MainActivity extends Activity {
         buildReminder = new AlertDialog.Builder(this)
                 .setTitle(store.acknowledgedBuild().isEmpty() ? "首次使用 · 保存原始镜像" : "检测到系统 build 变化")
                 .setMessage("当前系统：" + osVersion
-                        + "\n\n请离线保存这个版本未经修改的原始 init_boot.img，再修改镜像获取 Root。已经取得 Root 时，请从同版本官方 OTA 保留原始文件。"
+                        + "\n\n请确认已离线保存这个版本未经修改的原始 init_boot.img。可使用先前从目标槽导出的备份，也可从同版本官方 OTA 保存原件。"
                         + "\n\n应用采集的 init_boot 可能已被 Root 修改，仅供诊断，不能代替原始镜像。后续采集仍需 Root。")
                 .setPositiveButton("已了解", (dialog, which) -> {
-                    try { store.acknowledgeBuild(identity); }
+                    try {
+                        store.acknowledgeBuild(identity);
+                        next.run();
+                    }
                     catch (Exception e) { notifyMessage(safeMessage(e)); }
                 })
                 .setNegativeButton("稍后提醒", null).show();
@@ -942,32 +940,30 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     githubStatus = "已验证";
                     finishBusy();
-                    preflightState.setText("可用 " + String.format(Locale.US, "%.2f GiB", bytes / (double) CapturePreflight.GIB)
-                            + " · GitHub 写权限已验证");
                     if (!foreground || isFinishing()) return;
                     if (CapturePreflight.buildChanged(store.acknowledgedBuild(),
                             CapturePreflight.buildIdentity(os, Build.FINGERPRINT))) {
-                        showBuildReminder(os);
-                        notifyMessage("请先阅读当前版本原始 init_boot.img 保存提醒，再开始采集。");
-                        return;
-                    }
-                    if (CapturePreflight.space(bytes) == CapturePreflight.Space.WARN) {
-                        new AlertDialog.Builder(this).setTitle("采集空间偏少")
-                                .setMessage("采集目录可用空间介于 1–2 GiB，采集及压缩可能耗尽空间。建议先清理旧文件。")
-                                .setPositiveButton("继续采集", (d, w) -> promptSoftwareRevisionBeforeCapture())
-                                .setNegativeButton("先清理空间", null).show();
-                    } else promptSoftwareRevisionBeforeCapture();
+                        showBuildReminder(os, () -> continueAfterPreflight(bytes));
+                    } else continueAfterPreflight(bytes);
                 });
             } catch (Exception e) {
                 String error = safeMessage(e);
                 runOnUiThread(() -> {
                     githubStatus = "未通过";
                     finishBusy();
-                    preflightState.setText("预检未通过 · " + error);
                     notifyMessage("采集预检失败：" + error);
                 });
             }
         });
+    }
+
+    private void continueAfterPreflight(long bytes) {
+        if (CapturePreflight.space(bytes) == CapturePreflight.Space.WARN) {
+            new AlertDialog.Builder(this).setTitle("采集空间偏少")
+                    .setMessage("采集目录可用空间介于 1–2 GiB，采集及压缩可能耗尽空间。建议先清理旧文件。")
+                    .setPositiveButton("继续采集", (d, w) -> promptSoftwareRevisionBeforeCapture())
+                    .setNegativeButton("先清理空间", null).show();
+        } else promptSoftwareRevisionBeforeCapture();
     }
 
     private void promptSoftwareRevisionBeforeCapture() {
@@ -1038,8 +1034,11 @@ public final class MainActivity extends Activity {
                     try {
                         store.recordIntake(state);
                         refresh();
-                        if (ForegroundIntakeTracker.terminal(state))
+                        if (ForegroundIntakeTracker.terminal(state)) {
                             notifyMessage("GitHub 接收状态：" + intakeLabel(state));
+                            if ("ACCEPTED".equals(state)) latestStage = null;
+                            refreshStage();
+                        }
                     } catch (Exception e) {
                         tracker.stop();
                         notifyMessage("保存接收状态失败：" + safeMessage(e));
@@ -1356,10 +1355,6 @@ public final class MainActivity extends Activity {
         tokenField.setEnabled(!busy);
         bootOption.setEnabled(false);
         rootButton.setEnabled(!busy);
-        collectButton.setEnabled(!busy && RootCollector.isPandora());
-        uploadButton.setEnabled(!busy && exists && !uploaded && credentials);
-        uploadButton.setText("上传到 GitHub");
-        uploadButton.setVisibility(exists && !uploaded ? View.VISIBLE : View.GONE);
         boolean showProgress = exists && (busy || uploaded);
         uploadStage.setVisibility(showProgress ? View.VISIBLE : View.GONE);
         percent.setVisibility(showProgress ? View.VISIBLE : View.GONE);
@@ -1413,6 +1408,7 @@ public final class MainActivity extends Activity {
         }
         refreshArchiveListing(file);
         updateIntakeTracking();
+        renderOta(file, uploaded, state);
     }
 
     private String captureIdentityLabel(File file) {
@@ -1551,6 +1547,8 @@ public final class MainActivity extends Activity {
     private void selectTab(int index) {
         if (index < 0 || index > 2) return;
         activeTab = index;
+        if (index == 0 && foreground) refreshStage();
+        else if (index != 0) handler.removeCallbacks(refreshInForeground);
         if (workScroll == null || recordsScroll == null || settingsScroll == null) return;
         workScroll.setVisibility(index == 0 ? View.VISIBLE : View.GONE);
         recordsScroll.setVisibility(index == 1 ? View.VISIBLE : View.GONE);
@@ -1693,64 +1691,226 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void openBackup() {
+        startActivity(new Intent(this, BackupActivity.class));
+    }
+
+    private String checkedAt = "";
     private void refreshStage() {
-        stageRefresh.setEnabled(false);
-        stageSource.setVisibility(View.GONE);
-        diagnosisButton.setVisibility(View.GONE);
-        stageDetails.setVisibility(View.GONE);
-        stageCheckedAt.setVisibility(View.GONE);
-        stageState.setText("正在核验 GitHub 阶段快照与当前固定输入…");
-        worker.execute(() -> {
+        handler.removeCallbacks(refreshInForeground);
+        if (!foreground || !store.hasToken()) return;
+        if (busy || stageLoading) {
+            handler.postDelayed(refreshInForeground, 10000);
+            return;
+        }
+        stageLoading = true;
+        long request = ++stageRequest;
+        String repo = store.repo();
+        stageWorker.execute(() -> {
+            StageClient.State result = null;
+            Exception failure = null;
             try {
-                StageClient.State state = new StageClient(store.repo(), store.loadToken()).latest();
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    String headline = state.title();
-                    String content = headline + "\n" + state.build + "\n\n" + state.friendlyDetail() + "\n" + state.next();
-                    android.text.SpannableString styled = new android.text.SpannableString(content);
-                    styled.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), 0, headline.length(),
-                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    styled.setSpan(new android.text.style.RelativeSizeSpan(1.18f), 0, headline.length(),
-                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                    stageState.setText(styled);
-                    stageState.setTextColor(state.stage.equals("ABI_BLOCKED") ? WARNING : INK);
-                    if (state.stage.equals("ABI_BLOCKED") &&
-                            state.json.optBoolean("diagnostic_task_available",false)) {
-                        diagnosisButton.setText("查看补采建议   →");
-                        diagnosisButton.setVisibility(View.VISIBLE);
-                    } else {
-                        diagnosisButton.setVisibility(View.GONE);
-                    }
-                    stageCheckedAt.setText("GitHub 最近核验 · " + state.verifiedAt);
-                    stageCheckedAt.setVisibility(View.VISIBLE);
-                    stageDetails.setVisibility(View.VISIBLE);
-                    stageDetails.setOnClickListener(v -> new AlertDialog.Builder(this)
-                            .setTitle("来源与核验详情")
-                            .setMessage(state.technicalDetails())
-                            .setPositiveButton("关闭", null).show());
-                    if (state.stage.equals("LKG_ARCHIVED") || state.stage.equals("NO_NEW_OTA")) {
-                        feedbackHint.setText("当前版本没有新的待测任务，不需要提交测试反馈。更新 OTA 后再按流程操作。");
-                    } else if (state.stage.equals("TESTBOOT_READY") || state.stage.equals("WAITING_HUMAN")) {
-                        feedbackHint.setText("已有待测候选；先在电脑临时启动并实际测试，再回来填写反馈。");
-                    } else {
-                        feedbackHint.setText("仅在电脑临时启动新的待测镜像并完成实际测试后提交。");
-                    }
-                    stageSource.setVisibility(View.VISIBLE);
-                    stageSource.setOnClickListener(v -> startActivity(new Intent(Intent.ACTION_VIEW,
-                            Uri.parse("https://github.com/wekingchen/GKI_KernelSU_SUSFS/actions/runs/" + state.run))));
-                    stageRefresh.setEnabled(true);
-                });
+                String pat = store.loadToken();
+                result = new StageClient(repo, pat).latest();
+                if (liveOsVersion.equals(result.build) && result.json.optBoolean("diagnostic_task_available", false)) {
+                    try { DiagnosisActivity.refreshSavedReview(this, result, repo, pat); }
+                    catch (Exception ignored) { /* Pending receipt stays available on the diagnosis page. */ }
+                }
             } catch (Exception error) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    stageState.setText("状态未验证\n" + error.getMessage() + "\n请核对网络与 PAT，或检查全链路可信阶段状态工作流。");
-                    stageState.setTextColor(WARNING);
-                    diagnosisButton.setVisibility(View.GONE);
-                    feedbackHint.setText("尚未确认当前是否有待测任务；请先刷新可信状态。");
-                    stageRefresh.setEnabled(true);
-                });
+                failure = error;
             }
+            StageClient.State state = result;
+            Exception error = failure;
+            runOnUiThread(() -> {
+                if (!foreground || request != stageRequest || isDestroyed()) return;
+                stageLoading = false;
+                if (!store.hasToken() || !store.repo().equals(repo)) return;
+                latestStage = state;
+                stageError = error;
+                if (state != null) checkedAt = state.verifiedAt;
+                refresh();
+                if (activeTab == 0 && shouldTrackStage())
+                    handler.postDelayed(refreshInForeground, 60000);
+            });
         });
+        refresh();
+    }
+
+    private boolean shouldTrackStage() {
+        if (latestStage == null || !liveOsVersion.equals(latestStage.build)) {
+            try {
+                File file = selectedFile();
+                RootCollector.CaptureIdentity capture = file == null ? null : RootCollector.inspectCaptureIdentity(file);
+                return capture != null && liveOsVersion.equals(capture.build)
+                        && liveSlotLabel.equals(capture.slotLabel) && "ACCEPTED".equals(store.intakeState());
+            } catch (Exception ignored) {
+                return false;
+            }
+        }
+        return java.util.Arrays.asList("GKI_BUILT", "ABI_BLOCKED", "TESTBOOT_READY", "WAITING_HUMAN",
+                "BASELINE_VERIFIED", "CUSTOM_UNVERIFIED").contains(latestStage.stage);
+    }
+
+    private void action(String title, Runnable callback) {
+        mainAction.setVisibility(View.VISIBLE);
+        mainAction.setText(title);
+        mainAction.setEnabled(!busy);
+        mainAction.setOnClickListener(v -> callback.run());
+    }
+
+    private void renderOta(File file, boolean uploaded, String intake) {
+        if (mainAction == null) return;
+        mainAction.setVisibility(View.GONE);
+        mainAction.setEnabled(false);
+        boolean device = RootCollector.isPandora();
+        backupLink.setVisibility(device ? View.VISIBLE : View.GONE);
+        backupLink.setEnabled(!busy);
+        stageRefresh.setVisibility(store.hasToken() && stageError != null ? View.VISIBLE : View.GONE);
+        stageRefresh.setEnabled(!stageLoading && !busy);
+        stageCheckedAt.setText(checkedAt.isEmpty() ? "" : (stageError == null
+                ? "GitHub 最近核验 · " : "上次核验 · ") + checkedAt);
+        stageDetails.setVisibility(latestStage != null && liveOsVersion.equals(latestStage.build)
+                ? View.VISIBLE : View.GONE);
+        if (!device) {
+            stageState.setText("此设备可查看设置和记录。分区备份与采集仅支持小米 17 Pro（pandora）。");
+            return;
+        }
+        if (!RootCollector.isValidHyperOsBuild(liveOsVersion)) {
+            stageState.setText("正在核对本机系统信息。");
+            return;
+        }
+        if (latestBackup != null && !liveSlotLabel.equals(latestBackup.target)
+                && liveOsVersion.equals(latestBackup.runningBuild)) {
+            boolean exported = PreRebootBackup.wasExported(this, latestBackup);
+            stageState.setText(latestBackup.build + " · 目标槽 " + latestBackup.target + (exported
+                    ? "\n四个原始镜像已导出。接下来按原流程用副本处理 init_boot。重启后返回助手。"
+                    : "\n四个原始镜像已备份。先导出并保留原件，修补 init_boot 时用副本。"));
+            action(exported ? "查看原始备份" : "查看并导出备份", this::openBackup);
+            backupLink.setVisibility(View.GONE);
+            return;
+        }
+        RootCollector.CaptureIdentity capture = null;
+        try {
+            if (file != null) capture = RootCollector.inspectCaptureIdentity(file);
+        } catch (Exception ignored) { /* A corrupt capture stays visible in Records. */ }
+        boolean currentCapture = capture != null && liveOsVersion.equals(capture.build)
+                && liveSlotLabel.equals(capture.slotLabel);
+        if (currentCapture && !uploaded) {
+            stageState.setText("当前系统的采集包已保存，下一步交给 GitHub 审核。上传时请保持助手在前台。");
+            action(store.hasToken() ? "上传采集包" : "设置 GitHub 连接",
+                    store.hasToken() ? this::startUpload : () -> selectTab(2));
+            return;
+        }
+        if (currentCapture && uploaded && !store.dispatched()) {
+            stageState.setText("GitHub 已收到附件，接收通知尚未确认。可重发同一通知。");
+            action("重新通知", this::retryDispatch);
+            return;
+        }
+        if (currentCapture && uploaded && !"ACCEPTED".equals(intake) && !"ALREADY_CURRENT".equals(intake)) {
+            stageState.setText(intakeLabel(intake) + ("PENDING".equals(intake)
+                    ? "\n在前台自动查询回执。返回助手时会继续。"
+                    : "\n详细结果可在记录中查看。"));
+            if (!"PENDING".equals(intake)) action("查看接收记录", () -> selectTab(1));
+            return;
+        }
+        StageClient.State state = latestStage;
+        if (state != null && liveOsVersion.equals(state.build)) {
+            stageState.setText(state.title() + "\n" + state.build + "\n" + state.next());
+            switch (state.stage) {
+                case "ABI_BLOCKED":
+                    if (state.json.optBoolean("diagnostic_task_available", false)) {
+                        String review = DiagnosisActivity.savedReview(this, state);
+                        switch (review) {
+                            case "REVIEW_REQUIRED":
+                                stageState.setText("补采证据已核验，等待仓库端处理。\n修正后会重新检查兼容性。");
+                                break;
+                            case "FAILED":
+                                stageState.setText("补采审核未通过。\n打开审核结果查看原因，原始草稿仍保留。");
+                                break;
+                            case "ACCESS_DENIED":
+                                stageState.setText("GitHub 拒绝读取审核记录（403）。\n原草稿已保留，请打开审核结果核对权限。");
+                                break;
+                            case "PENDING":
+                                stageState.setText("补采报告已提交，等待 GitHub 审核。");
+                                break;
+                            case "UNNOTIFIED":
+                                stageState.setText("补采草稿已保存，审核通知尚未确认。");
+                                break;
+                        }
+                        action(review.isEmpty() ? "开始只读补采" : "查看补采审核",
+                                () -> startActivity(new Intent(this, DiagnosisActivity.class)));
+                    } else action("查看 GitHub 诊断", () -> openStageRun(state.json.optLong("source_run_id")));
+                    break;
+                case "TESTBOOT_READY": case "WAITING_HUMAN":
+                    action("查看待测包和步骤", () -> showCandidate(state));
+                    break;
+                case "BASELINE_VERIFIED":
+                    stageState.setText("临时启动与基础测试已确认，开发基线已建立。\n下一步在 GitHub 构建功能版，完成真机与持久验证。");
+                    action("打开自定义内核工作流", () -> openWorkflow("xiaomi-sm8850-os4-custom.yml"));
+                    break;
+                case "CUSTOM_UNVERIFIED":
+                    stageState.setText("功能版候选待真机验证。\n检查启用的功能，持久安装并验证稳定后，再人工确认晋升 LKG。");
+                    action("查看功能版构建", () -> openStageRun(state.json.optLong("custom_run_id")));
+                    break;
+                case "LKG_ARCHIVED":
+                    if (!currentCapture) action("重启前备份", this::openBackup);
+                    if (!currentCapture) backupLink.setVisibility(View.GONE);
+                    break;
+                default:
+                    action("查看进度详情", this::showOtaDetails);
+            }
+            return;
+        }
+        if (currentCapture && uploaded && "ACCEPTED".equals(intake)) {
+            stageState.setText("采集包已接收，等待对应版本的候选和兼容性检查。"
+                    + (stageError == null ? "\n回到助手会继续查询。" : "\n核验暂未完成：" + safeMessage(stageError)));
+            return;
+        }
+        if (stageLoading) {
+            stageState.setText("正在对照手机和 GitHub 的 OTA 状态…");
+            return;
+        }
+        String next = state != null ? "手机已运行 " + liveOsVersion + "，GitHub 当前输入为 " + state.build + "。"
+                : "手机当前系统 " + liveOsVersion + "。";
+        if (stageError != null) next += "\nGitHub 核验暂未完成：" + safeMessage(stageError);
+        boolean backupMatches = latestBackup != null && liveOsVersion.equals(latestBackup.build)
+                && liveSlotLabel.equals(latestBackup.target);
+        stageState.setText(next + (backupMatches
+                ? "\n已匹配重启前备份。恢复应用 Root 授权后，检查并采集当前系统。"
+                : "\n已重启到新系统可采集。更新器显示等待重启时，请先备份。"));
+        action(store.hasToken() ? "检查并采集" : "设置 GitHub 连接",
+                store.hasToken() ? this::startCapturePreflight : () -> selectTab(2));
+    }
+
+    private void showOtaDetails() {
+        StageClient.State state = latestStage;
+        if (state == null || !liveOsVersion.equals(state.build)) return;
+        new AlertDialog.Builder(this).setTitle("来源与核验详情")
+                .setMessage(state.friendlyDetail() + "\n\n" + state.technicalDetails())
+                .setPositiveButton("关闭", null)
+                .setNeutralButton("打开 GitHub", (d, w) -> openStageRun(state.run)).show();
+    }
+
+    private void showCandidate(StageClient.State state) {
+        long run = state.json.optLong("source_run_id");
+        new AlertDialog.Builder(this).setTitle("真机临时测试")
+                .setMessage("在电脑打开该候选来源，下载待测包并核对待测镜像 SHA-256。"
+                        + "先临时启动并检查系统与基础功能，完成后再提交实际结果。\n\n"
+                        + state.json.optString("tested_boot_sha256"))
+                .setNeutralButton("打开 GitHub", (d, w) -> openStageRun(run))
+                .setNegativeButton("关闭", null)
+                .setPositiveButton("填写测试结果", (d, w) -> startActivity(
+                        new Intent(this, FeedbackActivity.class).putExtra(FeedbackActivity.SOURCE_RUN, run))).show();
+    }
+
+    private void openWorkflow(String workflow) {
+        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                "https://github.com/" + StageClient.REPO + "/actions/workflows/" + workflow)));
+    }
+
+    private void openStageRun(long run) {
+        if (run > 0) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
+                "https://github.com/" + StageClient.REPO + "/actions/runs/" + run)));
     }
 
     private LinearLayout card(LinearLayout parent, String step, String title, String sub) {
@@ -1870,14 +2030,28 @@ public final class MainActivity extends Activity {
         foreground = true;
         refresh();
         worker.execute(() -> {
-            String os = RootCollector.currentOsVersion();
-            runOnUiThread(() -> showBuildReminder(os));
+            liveOsVersion = RootCollector.currentOsVersion();
+            liveSlotLabel = RootCollector.currentSlotLabel();
+            PreRebootBackup.Record record = null;
+            try { record = PreRebootBackup.latest(this); }
+            catch (Exception ignored) { /* The backup screen reports the specific local error. */ }
+            PreRebootBackup.Record matched = record;
+            runOnUiThread(() -> {
+                if (!foreground || isDestroyed()) return;
+                latestBackup = matched;
+                refreshStage();
+                refresh();
+            });
         });
     }
 
     @Override
     protected void onStop() {
         foreground = false;
+        stageRequest++;
+        stageLoading = false;
+        latestStage = null;
+        handler.removeCallbacks(refreshInForeground);
         tracker.stop();
         if (buildReminder != null) buildReminder.dismiss();
         super.onStop();
@@ -1888,6 +2062,7 @@ public final class MainActivity extends Activity {
         tracker.stop();
         handler.removeCallbacksAndMessages(null);
         worker.shutdown();
+        stageWorker.shutdownNow();
         super.onDestroy();
     }
 }

@@ -16,6 +16,14 @@ on:
       recovery_manifest_sha:
         description: "恢复时必须填写永久归档 RELEASE-SHA256SUMS.txt 本身的 SHA256"
         type: string
+      recheck_head:
+        description: "后台复查专用，锁定调度时的 dev 提交"
+        type: string
+      recheck_key:
+        description: "后台复查专用，关联同一输入、诊断证据和修复"
+        type: string
+
+run-name: ${{ inputs.recheck_key != '' && format('Pandora OTA recheck {0}', inputs.recheck_key) || github.workflow }}
 
 permissions:
   contents: read
@@ -51,6 +59,27 @@ jobs:
       input_sha: ${{ steps.audit.outputs.input_sha }}
     steps:
       - uses: actions/checkout@v7
+      - name: "核对复查来源并拦截重复运行"
+        id: recheck
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ inputs.recheck_key }}
+          HEAD: ${{ inputs.recheck_head }}
+          RECOVERY_BUILD: ${{ inputs.recovery_build }}
+          STOCK: ${{ inputs.recovery_input_sha }}
+        run: |
+          set -euo pipefail
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          if [[ -z "$KEY$HEAD" ]]; then exit 0; fi
+          [[ "$KEY" =~ ^[a-f0-9]{64}$ && "$HEAD" == "$GITHUB_SHA" && -n "$RECOVERY_BUILD" ]]
+          # Run numbers are monotonic for this workflow. Serialized duplicate
+          # dispatches must not download/reprocess the same candidate twice.
+          RUNS="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/xiaomi-sm8850-os4-ota-auto-candidate.yml/runs?branch=dev&event=workflow_dispatch&per_page=100")"
+          if jq -e --arg title "Pandora OTA recheck $KEY" --argjson current "$GITHUB_RUN_NUMBER" '
+              any(.[] | .workflow_runs[]; .display_title == $title and .run_number < $current and .conclusion == "success")
+          ' <<<"$RUNS" >/dev/null; then
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: "恢复参数必须完整且固定来源提交"
         env:
           RECOVERY_BUILD: ${{ inputs.recovery_build }}
@@ -67,6 +96,7 @@ jobs:
 
       - name: "验证 stock-input Release 恰有一个 xm.zip"
         id: obtain
+        if: steps.recheck.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -88,6 +118,7 @@ jobs:
 
       - name: "只读身份审计、与当前已适配版本比较"
         id: audit
+        if: steps.obtain.outcome == 'success'
         env:
           RECOVERY_BUILD: ${{ inputs.recovery_build }}
         shell: bash
