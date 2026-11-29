@@ -77,6 +77,10 @@ def validate_runtime_selection(selection: dict, stock: dict, gki: dict,
                                feature_metadata: Path | None) -> dict:
     if selection.get("schema") != 1 or selection.get("status") != "HUMAN_ATTESTED_RUNTIME_MODULE_SELECTION":
         raise ValueError("runtime selection record is not human-attested")
+    build = stock.get("build")
+    if build not in ("OS4.0.6.0.XBLCNXM", "OS4.0.8.0.XBLCNXM"):
+        raise ValueError("unsupported runtime-selected build")
+    scope = "OS406" if build == "OS4.0.6.0.XBLCNXM" else "OS408"
     expected = {
         "device": "pandora",
         "stock_build": stock.get("build"),
@@ -85,7 +89,7 @@ def validate_runtime_selection(selection: dict, stock: dict, gki: dict,
         "candidate_gki_commit": gki.get("candidate_commit"),
         "compatibility_kind": "PANDORA_RUST_BINDER_EEXIST_SHIM",
         "compatibility_patch_sha256": "5aab8a0a41369829707d6ea5ade437bc91a75dda4a5ac1fb6b1cb60158bef5ee",
-        "gate_scope": "EXACT_OS406_EEXIST_RUNTIME_SELECTED_MODULE_GRAPH",
+        "gate_scope": f"EXACT_{scope}_EEXIST_RUNTIME_SELECTED_MODULE_GRAPH",
         "safe_to_flash": False,
         "persistent_install_verified": False,
         "lkg_promotion": False,
@@ -135,7 +139,21 @@ def validate_runtime_selection(selection: dict, stock: dict, gki: dict,
     for key in ("image_sha256", "module_symvers_sha256", "fastboot_boot_sha256"):
         if not HEX64.fullmatch(workflow.get(key, "")):
             raise ValueError("runtime selection invalid workflow hash: " + key)
-    if workflow.get("boot_v4_audit") != "PASS" or workflow.get("run_id") != 45047763911:
+    if scope == "OS408":
+        pinned = {"run_number":43,"run_id":46160899301,"artifact_id":15270710215,"image_sha256":"8d0cf369e202255b36955b00762ed9dc286089eca40acf1116b821f7279115a5","module_symvers_sha256":"e1058b486b6ecc26b0f7a0df49845868843fd63941153726a9d2d2f7d4650b2e","fastboot_boot_sha256":"05d143ebf7808ba24accdbc2a16e52756dedc1c13673d0b5d610260326e901b5","boot_v4_audit":"PASS"}
+        if workflow != pinned or stock.get("ota_source_id") != "957ea67209374ce18465859bd5088bcb382b7518fd809cb30cfdfb3b636541a9" or stock.get("uname") != "6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k" or gki.get("candidate_commit") != "b1d12d482d767c50cb792d988e4479d3f75c342a":
+            raise ValueError("OS408 exact source identity drift")
+        if selection.get("provenance") != "USER_ATTESTATION_NOT_REMOTE_HARDWARE_PROOF":
+            raise ValueError("OS408 evidence provenance drift")
+        if runtime.get("slot") != "_a" or runtime.get("module_loading_enabled") is not True:
+            raise ValueError("OS408 observed runtime drift")
+        if selection.get("module_identity_evidence") != {"evidence_sha256":"15bc3d7aceac99b4031228cbe5b4576a57a2ecd2b259ade4e0dffc5efe638a10","evidence_kind":"USER_REPORTED_ADB_TRANSCRIPT_NORMALIZED_READ_ONLY","same_stock_build":True,"selected_modules":{"node_cache":{"module_sha256":"bc78bab29b624743419e5a3d7f7f8586dc9f30d682cf3a65608c79601b7ddefd","runtime_note_sha256":"24755a08ebe111a8c8b0bbf30e25a6b32c2a0527654efb68109265bd36ef2b02"},"zram":{"module_sha256":"6737e77c46b0a5a998adf552c42191e97068c393c506d83679d24c320f13d166","runtime_note_sha256":"e6c5c0c4c3cfa4ad9f5ea4828391459b3c556dc80a77fd9bd005df2699dc0280"},"zsmalloc":{"module_sha256":"350f7127f0a8cda912eea8dfe6d93dbf30e5b31832969aa44ee6161424eaed3e","runtime_note_sha256":"531fad7a1fd7fa95976ea97c2cd9c402e63f578d6b0d19266b1545f547a62035"}},"evidence_path":".github/config/ota-verified/OS4.0.8.0.XBLCNXM/run43-runtime-observations.txt"}:
+            raise ValueError("OS408 exact runtime fingerprints drift")
+        if selection.get("suppressed_modules") != {"rust_binder":{"module_sha256":"ea5a84225ce1af3c8af7effed891aa91ed879a9d85780d40a31aa79d3fbcd34c","mechanism":"EXACT_EEXIST_AFTER_BLACKLIST_BEFORE_MODVERSION","required_runtime_parameter":"pandora_rust_binder_eexist=1","replacement_runtime":"C_BINDER_DIRECTLY_OBSERVED"}}:
+            raise ValueError("OS408 suppression identity drift")
+        if selection.get("equivalent_provider_overlaps") != [{"consumer":"system_dlkm/lib/modules/6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k/kernel/net/9p/9pnet.ko","symbol":"netfs_write_subrequest_terminated","expected_crc":"0xce8adb59","vmlinux_crc":"0xce8adb59","oem_provider":"system_dlkm/lib/modules/6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k/kernel/fs/netfs/netfs.ko","oem_provider_crc":"0xce8adb59","justification":"EXACT_FEATURE_IMAGE_BOOTED_AND_ALL_PROVIDER_CRCS_MATCH"}]:
+            raise ValueError("OS408 exact overlap drift")
+    if workflow.get("boot_v4_audit") != "PASS" or workflow.get("run_id") != (45047763911 if scope == "OS406" else 46160899301):
         raise ValueError("runtime selection workflow attestation drift")
     if sha(symvers_path.read_bytes()) != workflow["module_symvers_sha256"]:
         raise ValueError("runtime-selected Module.symvers does not match attested standard workflow")
@@ -800,9 +818,9 @@ def main() -> int:
                 gate="CRC_VERMAGIC_AND_RUNTIME_SELECTION_MATCH_CANDIDATE",
                 eligible_for_fastboot_boot=True,
                 eligible_for_persistent_kernel_payload=False,
-                formal_oem_gate="PASS_RUNTIME_SELECTED_EXACT_OS406",
+                formal_oem_gate=("PASS_RUNTIME_SELECTED_EXACT_OS406" if stock["build"] == "OS4.0.6.0.XBLCNXM" else "PASS_RUNTIME_SELECTED_EXACT_OS408"),
                 reason=("Static OEM CRC/vermagic graph passes after applying only the exact "
-                        "human-attested OS4.0.6 runtime module selection: C Binder replaces "
+                        f"human-attested {stock['build']} runtime module selection: C Binder replaces "
                         "suppressed rust_binder, and GNU Note identity selects vendor "
                         "node_cache/zram/zsmalloc. Persistent boot equivalence remains a separate gate."),
             )

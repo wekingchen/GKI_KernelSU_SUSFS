@@ -296,7 +296,7 @@ $(if [[ "$MODE" == "custom" || "$MODE" == "ota-custom" || "$MODE" == "ota-compat
     echo "Pure GKI boot validation does NOT certify this custom feature kernel."
     echo "EXPERIMENTAL PERSISTENT INSTALL: test paired FASTBOOT-BOOT-ONLY.img first."
   elif [[ "$MODE" == "ota-compat-custom" ]]; then
-    echo "The OS4.0.6 EEXIST persistent mechanism is Gen-6-LKG verified; this exact Image is not."
+    echo "This OTA uses the EEXIST persistent compatibility mechanism; this exact Image is not device tested."
     echo "Installer enforces pandora_rust_binder_eexist=1 and the kernelsu LKM blacklist."
     echo "EXPERIMENTAL PERSISTENT INSTALL: test paired FASTBOOT-BOOT-ONLY.img first."
   fi

@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "status": "PASS_PERSISTENT_BOOT_EQUIVALENCE_EXACT_OS408_RUN43",
+  "host_precheck_status": "PASS_HOST_REPACK_EQUIVALENCE_EXACT_OS408_RUN43",
+  "host_report_sha256": "aa8d78311be927578f6d0ace9795a1eed864cebd7be68ed844527eddbeb5d6f7",
+  "source_run_id": 46227830393,
+  "source_artifact_id": 15297026007,
+  "stock_build": "OS4.0.8.0.XBLCNXM",
+  "stock_input_sha256": "957ea67209374ce18465859bd5088bcb382b7518fd809cb30cfdfb3b636541a9",
+  "stock_boot_sha256": "1b73c648be2797548e9dcda88046be70bd8b023590c54f3dd15c1d6ec28ee82f",
+  "stock_partition_dump_size": 100663296,
+  "feature_workflow_run_id": 46160899301,
+  "feature_image_sha256": "8d0cf369e202255b36955b00762ed9dc286089eca40acf1116b821f7279115a5",
+  "feature_module_symvers_sha256": "e1058b486b6ecc26b0f7a0df49845868843fd63941153726a9d2d2f7d4650b2e",
+  "tested_fastboot_boot_sha256": "05d143ebf7808ba24accdbc2a16e52756dedc1c13673d0b5d610260326e901b5",
+  "logical_payload_bytes": 44404736,
+  "partition_margin_bytes": 56258560,
+  "anykernel3": {
+    "commit": "dca9dc370838d919d56c1f59ec78b27a14a72c68",
+    "repacked_boot_sha256": "73d6c3ebd9670f338ffa4e95527073b2393b2dc7ff272306f1c47ef2db3ed8b5",
+    "repacked_boot_size": 100663296,
+    "repacked_cmdline": "pandora_rust_binder_eexist=1 module_blacklist=kernelsu",
+    "audit": "PASS"
+  },
+  "stock_avb": {
+    "version": "1.0",
+    "original_image_size": 41533440,
+    "vbmeta_offset": 41533440,
+    "vbmeta_size": 2432
+  },
+  "repacked_avb": {
+    "version": "1.0",
+    "original_image_size": 44404736,
+    "vbmeta_offset": 44404736,
+    "vbmeta_size": 2432
+  },
+  "actual_persistent_install_verified": true,
+  "eligible_for_persistent_kernel_payload": true,
+  "safe_to_flash": false,
+  "lkg_promotion": true,
+  "true_device_persistence": {
+    "first_reboot": "PASS",
+    "second_reboot": "PASS",
+    "slot": "_a",
+    "first_boot_sha256": "73d6c3ebd9670f338ffa4e95527073b2393b2dc7ff272306f1c47ef2db3ed8b5",
+    "second_boot_sha256": "73d6c3ebd9670f338ffa4e95527073b2393b2dc7ff272306f1c47ef2db3ed8b5",
+    "source": "USER_MANUAL_CMD_OUTPUT"
+  }
+}

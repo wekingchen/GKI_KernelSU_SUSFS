@@ -1,0 +1,69 @@
+name: "小米17 Pro OS4 / 4.0.8 #43 两次重启证明与晋升来源复核"
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - ".github/workflows/pandora-os4-408-run43-persistent-gates.yml"
+      - ".github/config/ota-verified/OS4.0.8.0.XBLCNXM/persistent-candidate.json"
+      - "scripts/xiaomi-os4/ota408_promotion_proof.py"
+      - "scripts/xiaomi-os4/cross-ota-lkg.py"
+      - "scripts/xiaomi-os4/run-cross-ota-lkg.sh"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.repository == 'wekingchen/GKI_KernelSU_SUSFS' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 校验既有路由与新版本正反例
+        run: |
+          set -euo pipefail
+          bash -n scripts/xiaomi-os4/run-cross-ota-lkg.sh
+          bash -n scripts/xiaomi-os4/package-validated-anykernel3.sh
+          python3 scripts/xiaomi-os4/test_lkg_promotion_routes.py -v
+          python3 scripts/xiaomi-os4/test_cross_ota_lkg.py -v
+          python3 scripts/xiaomi-os4/test_ota408_promotion_proof.py -v
+      - name: 以 #43 原始产物与已安装的原始 ZIP 执行真实晋升前置核验
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/source"
+          mkdir -p "$D" "$RUNNER_TEMP/package"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46160899301" > "$RUNNER_TEMP/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/46160899301/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          python3 scripts/xiaomi-os4/select-lkg-promotion-route.py --source-run-id 46160899301 --run-json "$RUNNER_TEMP/run.json" --artifacts-json "$RUNNER_TEMP/artifacts.json" --pointer .github/config/ota-lkg-current.json | grep -Fx 'mode=ota-compat-persistent'
+          gh run download 46160899301 --name 'pandora-OTA-COMPAT-NONFLASH-OS4.0.8.0.XBLCNXM-run-46160899301' --dir "$D"
+          (cd "$D"; sha256sum -c SHA256SUMS.txt)
+          gh run download 46227830393 --name 'pandora-408-run43-PERSISTENT-TEST-AnyKernel3' --dir "$RUNNER_TEMP/package"
+          echo '87fb098ff55232001c3f0f62c7ede21a91e89d3f7dc6d82b0b37fd61f1f59703  '"$RUNNER_TEMP/package/Xiaomi17Pro-pandora-OS4.0.8.0-run43-PERSISTENT-TEST-AnyKernel3.zip" | sha256sum -c -
+          echo '278accaac9e884debac19deed4298b2189bdede7c8843111221c16a1f6cb57d5  '"$RUNNER_TEMP/package/runtime-selected-oem-gate.json" | sha256sum -c -
+          echo 'aa8d78311be927578f6d0ace9795a1eed864cebd7be68ed844527eddbeb5d6f7  '"$RUNNER_TEMP/package/persistent-equivalence-precheck.json" | sha256sum -c -
+          cp "$RUNNER_TEMP/package/Xiaomi17Pro-pandora-OS4.0.8.0-run43-PERSISTENT-TEST-AnyKernel3.zip" "$D/"
+          cp .github/config/ota-verified/OS4.0.8.0.XBLCNXM/{persistent-candidate,runtime-selected-oem-gate,persistent-boot-equivalence}.json "$D/"
+          python3 - "$D" <<'PY'
+          import sys
+          from pathlib import Path
+          d=Path(sys.argv[1])
+          md=dict(x.split("=",1) for x in (d/"build-metadata.txt").read_text().splitlines() if "=" in x)
+          lines=[]
+          for c in ("BAKASU","SUSFS","NOMOUNT","DROIDSPACES","NTSYNC","BBG","REKERNEL"):
+              for k,v in (("KIND",md[c+"_REF_KIND"]),("REF",md[c+"_REF"]),("COMMIT",md.get(c+"_COMMIT") or md["OS3_PARITY_"+c+"_COMMIT"])):
+                  lines.append("RESOLVED_"+c+"_"+k+"="+v)
+          (d/"locked-upstreams.env").write_text("\n".join(lines)+"\n")
+          PY
+          python3 scripts/xiaomi-os4/describe-image-reproducibility.py "$D/Image" --output-env "$D/image-reproducibility.env"
+          python3 scripts/xiaomi-os4/cross-ota-lkg.py capture --artifact-dir "$D" --run-id 46160899301 --head-sha f546cea33fe21052d68ca4f53608616c189c0468
+          python3 scripts/xiaomi-os4/cross-ota-lkg.py verify --artifact-dir "$D" --run-id 46160899301 --head-sha f546cea33fe21052d68ca4f53608616c189c0468
+          cp "$D/ota-custom-source.json" "$RUNNER_TEMP/verified-source.json"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pandora-408-run43-promotion-source-verification
+          path: ${{ runner.temp }}/verified-source.json
+          if-no-files-found: error
+          retention-days: 30

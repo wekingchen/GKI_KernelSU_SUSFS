@@ -1,0 +1,23 @@
+Source: user-reported Windows CMD/ADB transcript for custom run 46160899301 temporary boot; not remote hardware attestation.
+sys.boot_completed=1
+ro.mi.os.version.incremental=OS4.0.8.0.XBLCNXM
+ro.boot.slot_suffix=_a
+uname -r=6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k
+su -c id: uid=0(root), context=u:r:ksu:s0
+lsm=capability,landlock,safesetid,selinux,bpf,baseband_guard
+binder.impl=c
+binder.active_impl=c
+Service activity: found
+Service package: found
+sysfs selected list: node_cache zram zsmalloc; no rust_binder or kernelsu
+cmdline tokens: pandora_rust_binder_eexist=1 module_blacklist=kernelsu
+node_cache 36864 0 - Live 0x0000000000000000 (OE)
+zram 159744 1 - Live 0x0000000000000000 (OE)
+zsmalloc 45056 2 node_cache,zram, Live 0x0000000000000000 (OE)
+Filtered /proc/modules: no rust_binder or kernelsu
+node_cache note=24755a08ebe111a8c8b0bbf30e25a6b32c2a0527654efb68109265bd36ef2b02
+zram note=e6c5c0c4c3cfa4ad9f5ea4828391459b3c556dc80a77fd9bd005df2699dc0280
+zsmalloc note=531fad7a1fd7fa95976ea97c2cd9c402e63f578d6b0d19266b1545f547a62035
+modules_disabled=0
+uname -v=#1 SMP PREEMPT Wed Nov 18 12:14:59 UTC 2026
+User observed SUSFS, NoMount, DroidSpaces, Re-Kernel normal.
