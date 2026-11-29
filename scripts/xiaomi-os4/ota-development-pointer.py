@@ -8,6 +8,10 @@ import json
 import re
 import sys
 from pathlib import Path
+import importlib.util
+_spec408 = importlib.util.spec_from_file_location('ota408_proof', Path(__file__).with_name('ota408_promotion_proof.py'))
+_proof408 = importlib.util.module_from_spec(_spec408)
+_spec408.loader.exec_module(_proof408)
 
 BUILD = re.compile(r"^OS[0-9]+\.[0-9.]+[A-Z0-9]+$")
 RELEASE = re.compile(r"^(6\.12\.[0-9]+)-android16-6-[A-Za-z0-9_.-]+$")
@@ -285,8 +289,13 @@ def persistent_compat_unlocked(lkg_path, persistent_path, record):
     if not lkg_path.is_file() or not persistent_path.is_file():
         return False
     lkg, persistent = load(lkg_path), load(persistent_path)
-    if not is_compatibility_record(record) or record.get("stock_build") != COMPAT_BUILD:
-        return False  # OS408 has no persistent mechanism attestation yet.
+    build = record.get("stock_build")
+    if not is_compatibility_record(record) or build not in (COMPAT_BUILD, COMPAT_408):
+        return False
+    is408 = build == COMPAT_408
+    anchor_gen = 8 if is408 else 6
+    if is408 and not _proof408.exact_proof(persistent):
+        return False
     expected_lkg = {
         "schema": 1,
         "status": "USER_PROMOTED_OTA_LKG",
@@ -300,19 +309,19 @@ def persistent_compat_unlocked(lkg_path, persistent_path, record):
     for key, value in expected_lkg.items():
         if lkg.get(key) != value:
             return False
-    if not isinstance(lkg.get("generation"), int) or lkg["generation"] < 6:
+    if not isinstance(lkg.get("generation"), int) or lkg["generation"] < anchor_gen:
         return False
     if not isinstance(lkg.get("source_run_id"), int) or lkg["source_run_id"] < 1:
         return False
     # Gen6 is the immutable compatibility-mechanism proof. After a subsequent
     # COMPAT-CUSTOM LKG promotion, the current LKG is a different Image, but
     # the same OS/GKI/ABI still inherits Gen6's proven installer mechanism.
-    archived = lkg_path.parent / "ota-lkg-history/gen6.json"
-    if lkg["generation"] == 6:
+    archived = lkg_path.parent / f"ota-lkg-history/gen{anchor_gen}.json"
+    if lkg["generation"] == anchor_gen:
         proven = lkg
     elif archived.is_file():
         proven = load(archived)
-        if proven.get("generation") != 6:
+        if proven.get("generation") != anchor_gen:
             return False
         for field in expected_lkg:
             if proven.get(field) != expected_lkg[field]:
@@ -321,6 +330,17 @@ def persistent_compat_unlocked(lkg_path, persistent_path, record):
         return False
     if not isinstance(proven.get("source_run_id"), int) or proven["source_run_id"] < 1:
         return False
+    if is408:
+        if (proven.get("source_run_id") != _proof408.RUN
+            or proven.get("image_sha256") != _proof408.IMAGE
+            or proven.get("anykernel_sha256") != _proof408.PACKAGE_SHA
+            or proven.get("boot_sha256") != _proof408.BOOT
+            or proven.get("source_head_sha") != _proof408.HEAD
+            or proven.get("archive_tag") != "pandora-os4-lkg-gen8"
+            or proven.get("stock_release_asset_id") != record.get("stock_release_asset_id")
+            or proven.get("reproduction", {}).get("symvers_sha256") != _proof408.SYMVERS
+            or proven.get("reproduction", {}).get("rebuild_verification") != "NORMALIZED_IMAGE_AND_EXACT_SYMVERS_CONFIG_PASS"):
+            return False
     for key in ("image_sha256", "anykernel_sha256"):
         if not SHA64.fullmatch(str(lkg.get(key, ""))):
             return False
@@ -331,8 +351,8 @@ def persistent_compat_unlocked(lkg_path, persistent_path, record):
         or persistent.get("feature_workflow_run_id") != proven.get("source_run_id")
         or persistent.get("feature_image_sha256") != proven.get("image_sha256")
         or persistent.get("package_sha256") != proven.get("anykernel_sha256")
-        or persistent.get("runtime_selected_oem_gate") != "PASS_RUNTIME_SELECTED_EXACT_OS406"
-        or persistent.get("persistent_boot_equivalence") != "PASS_PERSISTENT_BOOT_EQUIVALENCE_EXACT_OS406_RUN37"
+        or persistent.get("runtime_selected_oem_gate") != (_proof408.RUNTIME_GATE if is408 else "PASS_RUNTIME_SELECTED_EXACT_OS406")
+        or persistent.get("persistent_boot_equivalence") != (_proof408.EQUIVALENCE_GATE if is408 else "PASS_PERSISTENT_BOOT_EQUIVALENCE_EXACT_OS406_RUN37")
         or persistent.get("actual_persistent_install_verified") is not True
         or persistent.get("lkg_promotion") is not True):
         return False
@@ -371,8 +391,10 @@ def cmd_select(a):
             "compatibility_mode=" + ("1" if compat else "0"),
         ]
         if compat:
-            unlocked = persistent_compat_unlocked(
-                a.lkg_pointer, a.persistent_candidate, record)
+            persistent_path = a.persistent_candidate
+            if build == COMPAT_408:
+                persistent_path = a.root / ".github/config/ota-verified" / build / "persistent-candidate.json"
+            unlocked = persistent_compat_unlocked(a.lkg_pointer, persistent_path, record)
             fields.append("persistent_compat_enabled=" + ("1" if unlocked else "0"))
     else:
         fields = ["mode=legacy", "build=" + build]

@@ -64,7 +64,7 @@ if [[ "$COMPAT_PERSISTENT" == 1 ]]; then
 elif [[ "$COMPAT_CUSTOM" == 1 ]]; then
   ARTIFACT="$(jq -r --arg id "$SOURCE_RUN_ID" '
     [.artifacts[] | select(.expired==false) | .name |
-     select(test("^pandora-OTA-COMPAT-CUSTOM-OS4\\.0\\.6\\.0\\.XBLCNXM-run-"+$id+"$"))] |
+     select(test("^pandora-OTA-COMPAT-CUSTOM-OS4\\.0\\.(6|8)\\.0\\.XBLCNXM-run-"+$id+"$"))] |
     if length==1 then .[0] else empty end' <<<"$A")"
 else
   ARTIFACT="$(jq -r --arg id "$SOURCE_RUN_ID" '

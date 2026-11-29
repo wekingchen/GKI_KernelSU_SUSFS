@@ -881,6 +881,26 @@ jobs:
             --feature-metadata "$RUNNER_TEMP/xiaomi-os4-integrated/results/build-metadata.txt" \
             --report "$RUNNER_TEMP/xiaomi-os4-integrated/results/ota-custom-abi-report.json"
 
+      - name: "核对持久机制与本次功能 ABI，变化时仅生成临时启动包"
+        id: persistent-package
+        shell: bash
+        env:
+          VERIFIED_BUILD: ${{ needs.select-baseline.outputs.build }}
+          BASELINE_UNLOCKED: ${{ needs.select-baseline.outputs.persistent_compat_enabled }}
+        run: |
+          set -euo pipefail
+          enabled="$BASELINE_UNLOCKED"
+          if [[ "$VERIFIED_BUILD" == "OS4.0.8.0.XBLCNXM" && "$enabled" == 1 ]]; then
+            RES="$RUNNER_TEMP/xiaomi-os4-integrated/results"
+            expected="$(jq -er '.feature_module_symvers_sha256' .github/config/ota-verified/OS4.0.8.0.XBLCNXM/persistent-candidate.json)"
+            actual="$(sha256sum "$RES/Module.symvers" | cut -d' ' -f1)"
+            if [[ "$actual" != "$expected" ]]; then
+              echo "::warning::本次功能导出表不同于 Gen8；只生成临时启动包，需新一轮 OEM ABI 审核。"
+              enabled=0
+            fi
+          fi
+          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
+
       - name: "仅以新 OTA 已验证 fixture 打包未验证的 fastboot boot"
         shell: bash
         env:
@@ -920,10 +940,10 @@ jobs:
           cp "$FIX" "$OUT/fixture.json"
           cp "$RES/eexist-shim.patch" "$OUT/eexist-shim.patch" 2>/dev/null || true
           if [[ "$COMPATIBILITY_MODE" == "1" ]]; then
-            if [[ "${{ needs.select-baseline.outputs.persistent_compat_enabled }}" == "1" ]]; then
+            if [[ "${{ steps.persistent-package.outputs.enabled }}" == "1" ]]; then
               cat > "$OUT/README-EXPERIMENTAL-CUSTOM.md" <<EOF
           # $VERIFIED_BUILD / EEXIST 兼容自定义内核（持久机制已 LKG 验证）
-          本 OTA 的 C Binder + EEXIST 持久启动机制已经由 Gen 6 LKG 完成两次真实重启验证。
+          本 OTA 的 C Binder + EEXIST 持久启动机制已经由 同 OTA 的稳定 LKG 完成两次真实重启验证。
           本次功能 Image 本身仍是 CUSTOM_UNVERIFIED，必须先用配套 FASTBOOT-BOOT-ONLY.img 临时启动测试。
           同一次构建同时提供未验证 AnyKernel3；安装器会确保 module_blacklist 含 kernelsu，并确保 pandora_rust_binder_eexist=1。
           禁止直接 fastboot flash；本次新功能组合不会自动晋升 LKG。
@@ -953,7 +973,7 @@ jobs:
       - name: "同时生成新 OTA 实验性 AnyKernel3（持久机制需已有 LKG 证明）"
         if: >-
           needs.select-baseline.outputs.compatibility_mode != '1' ||
-          needs.select-baseline.outputs.persistent_compat_enabled == '1'
+          steps.persistent-package.outputs.enabled == '1'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -967,7 +987,7 @@ jobs:
           EXPECTED="$(jq -r .kernel_release "$RECORD")"
           AK3_MODE="ota-custom"
           if [[ "${{ needs.select-baseline.outputs.compatibility_mode }}" == "1" ]]; then
-            [[ "${{ needs.select-baseline.outputs.persistent_compat_enabled }}" == "1" ]] || {
+            [[ "${{ steps.persistent-package.outputs.enabled }}" == "1" ]] || {
               echo "::error::compatibility 持久门禁未解锁"; exit 1;
             }
             AK3_MODE="ota-compat-custom"
@@ -1012,7 +1032,7 @@ jobs:
       - name: "为后续真机验证 / LKG 晋升保留精确来源与全部功能提交快照"
         if: >-
           needs.select-baseline.outputs.compatibility_mode != '1' ||
-          needs.select-baseline.outputs.persistent_compat_enabled == '1'
+          steps.persistent-package.outputs.enabled == '1'
         shell: bash
         env:
           BAKASU: ${{ needs.resolve-upstreams.outputs.bakasu_commit }}
@@ -1077,7 +1097,7 @@ jobs:
       - name: "标记尚未解锁持久机制的 EEXIST 兼容构建为严格非刷机候选"
         if: >-
           needs.select-baseline.outputs.compatibility_mode == '1' &&
-          needs.select-baseline.outputs.persistent_compat_enabled != '1'
+          steps.persistent-package.outputs.enabled != '1'
         shell: bash
         run: |
           set -euo pipefail
@@ -1096,7 +1116,7 @@ jobs:
       - name: "上传新版本自定义内核"
         uses: actions/upload-artifact@v6
         with:
-          name: ${{ needs.select-baseline.outputs.compatibility_mode == '1' && needs.select-baseline.outputs.persistent_compat_enabled == '1' && format('pandora-OTA-COMPAT-CUSTOM-{0}-run-{1}', needs.select-baseline.outputs.build, github.run_id) || needs.select-baseline.outputs.compatibility_mode == '1' && format('pandora-OTA-COMPAT-NONFLASH-{0}-run-{1}', needs.select-baseline.outputs.build, github.run_id) || format('pandora-OTA-CUSTOM-{0}-run-{1}', needs.select-baseline.outputs.build, github.run_id) }}
+          name: ${{ needs.select-baseline.outputs.compatibility_mode == '1' && steps.persistent-package.outputs.enabled == '1' && format('pandora-OTA-COMPAT-CUSTOM-{0}-run-{1}', needs.select-baseline.outputs.build, github.run_id) || needs.select-baseline.outputs.compatibility_mode == '1' && format('pandora-OTA-COMPAT-NONFLASH-{0}-run-{1}', needs.select-baseline.outputs.build, github.run_id) || format('pandora-OTA-CUSTOM-{0}-run-{1}', needs.select-baseline.outputs.build, github.run_id) }}
           path: ${{ runner.temp }}/ota-custom-output/
           if-no-files-found: error
           compression-level: 0
@@ -1115,8 +1135,8 @@ jobs:
             echo "- 新 OTA core ABI preservation: 已强制检查"
             if [[ "${{ needs.select-baseline.outputs.compatibility_mode }}" == "1" ]]; then
               echo "- 兼容模式: exact-r74 EEXIST shim，补丁 SHA 固定"
-              if [[ "${{ needs.select-baseline.outputs.persistent_compat_enabled }}" == "1" ]]; then
-                echo "- Gen 6 已证明该 OTA 的持久 EEXIST 机制；本次产物: FASTBOOT-BOOT-ONLY + CUSTOM_UNVERIFIED AnyKernel3"
+              if [[ "${{ steps.persistent-package.outputs.enabled }}" == "1" ]]; then
+                echo "- 同 OTA 的稳定 LKG 已证明该 OTA 的持久 EEXIST 机制；本次产物: FASTBOOT-BOOT-ONLY + CUSTOM_UNVERIFIED AnyKernel3"
                 echo "- 新功能 Image 仍需先临时启动验证；不会自动继承 LKG 身份"
               else
                 echo "- 产物: 仅 FASTBOOT-BOOT-ONLY.img（允许非刷机镜像增长）"
