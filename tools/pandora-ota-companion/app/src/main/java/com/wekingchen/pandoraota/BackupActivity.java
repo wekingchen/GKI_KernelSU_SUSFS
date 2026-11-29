@@ -1,6 +1,7 @@
 package com.wekingchen.pandoraota;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -38,7 +39,7 @@ public final class BackupActivity extends Activity {
     private EditText version;
     private CheckBox installed;
     private TextView slots, summary, status, secondary;
-    private Button primary;
+    private Button primary, deleteBackup;
     private ProgressBar progress;
     private PreRebootBackup.Record record;
     private Step step = Step.FORM;
@@ -136,6 +137,10 @@ public final class BackupActivity extends Activity {
             showStep(step == Step.FORM ? Step.SAVED : Step.FORM);
             setStatus("", false);
         });
+        deleteBackup = button("删除本地备份", false);
+        deleteBackup.setTextColor(WARNING);
+        body.addView(deleteBackup, space(8));
+        deleteBackup.setOnClickListener(v -> confirmDeleteBackup());
         showStep(Step.FORM);
         if (exportName == null) loadRecent();
     }
@@ -159,14 +164,27 @@ public final class BackupActivity extends Activity {
                 if (isDestroyed()) return;
                 record = recent;
                 if (recent != null && (beforeRestart || explicit)) showStep(Step.SAVED);
-                if (recent == null && getIntent().hasExtra(OPEN_BACKUP)) {
-                    form.setVisibility(View.GONE);
-                    primary.setVisibility(View.GONE);
-                    setStatus("这份备份已不可读取。", true);
-                }
             });
-            return "";
+            return recent == null && explicit ? "这份备份已不可读取。" : "";
         });
+    }
+
+    private void confirmDeleteBackup() {
+        PreRebootBackup.Record selected = record;
+        if (busy || selected == null) return;
+        new AlertDialog.Builder(this).setTitle("删除 App 内的备份？")
+                .setMessage(selected.build + " · 目标槽 " + selected.target
+                        + "\n" + selected.exportName()
+                        + "\n\n请确认仍保有导出的 ZIP。删除后，文件管理器中的导出 ZIP 会继续保留。")
+                .setNegativeButton("保留备份", null)
+                .setPositiveButton("删除本地备份", (dialog, which) ->
+                        run("正在删除本地备份…", false, () -> {
+                            PreRebootBackup.deleteExported(this, selected.directory.getName());
+                            runOnUiThread(() -> {
+                                if (!isDestroyed()) finish();
+                            });
+                            return "";
+                        })).show();
     }
 
     private void performNextStep() {
@@ -266,9 +284,8 @@ public final class BackupActivity extends Activity {
                 String sha = PreRebootBackup.export(current, output);
                 try (InputStream input = getContentResolver().openInputStream(destination)) {
                     if (input == null) throw new IOException("无法回读导出文件进行校验。");
-                    PreRebootBackup.verifyExport(input, sha);
+                    PreRebootBackup.confirmExport(this, current, input, sha);
                 }
-                PreRebootBackup.markExported(this, current);
             } catch (Exception e) {
                 try { DocumentsContract.deleteDocument(getContentResolver(), destination); }
                 catch (Exception cleanup) { e.addSuppressed(cleanup); }
@@ -289,7 +306,8 @@ public final class BackupActivity extends Activity {
     }
 
     private void render() {
-        form.setVisibility(step == Step.FORM ? View.VISIBLE : View.GONE);
+        boolean viewOnly = getIntent().hasExtra(OPEN_BACKUP);
+        form.setVisibility(step == Step.FORM && !viewOnly ? View.VISIBLE : View.GONE);
         review.setVisibility(step == Step.REVIEW ? View.VISIBLE : View.GONE);
         saved.setVisibility(step == Step.SAVED ? View.VISIBLE : View.GONE);
         progress.setVisibility(transferring ? View.VISIBLE : View.GONE);
@@ -297,7 +315,8 @@ public final class BackupActivity extends Activity {
         installed.setEnabled(!busy);
         primary.setEnabled(!busy);
         primary.setAlpha(busy ? .5f : 1f);
-        boolean viewOnly = getIntent().hasExtra(OPEN_BACKUP);
+        primary.setVisibility(!viewOnly || step == Step.SAVED ? View.VISIBLE : View.GONE);
+        deleteBackup.setVisibility(View.GONE);
         secondary.setVisibility(!busy && !viewOnly && (step != Step.FORM || record != null)
                 ? View.VISIBLE : View.GONE);
         switch (step) {
@@ -312,8 +331,11 @@ public final class BackupActivity extends Activity {
             case SAVED:
                 if (getIntent().getBooleanExtra(START_TASK, false)) secondary.setVisibility(View.GONE);
                 boolean exported = PreRebootBackup.wasExported(this, record);
+                boolean currentTask = viewOnly && PreRebootBackup.usedByCurrentTask(this, record);
+                if (viewOnly && exported && !currentTask && !busy) deleteBackup.setVisibility(View.VISIBLE);
                 summary.setText(record.build + " · 目标槽 " + record.target + "\n\n" + (viewOnly
-                        ? (exported ? "曾导出并校验过 ZIP。" : "四个镜像已保存在助手。")
+                        ? ((exported ? "曾导出并校验过 ZIP。" : "四个镜像已保存在助手。")
+                            + (currentTask ? "\n当前任务正在使用这份备份。" : ""))
                         : exported
                         ? "ZIP 已导出并校验。继续处理 init_boot 时，请使用副本。重启后回到工作台。"
                         : "四个镜像已保存到助手。导出后请保留原件和 SHA-256 清单。"));

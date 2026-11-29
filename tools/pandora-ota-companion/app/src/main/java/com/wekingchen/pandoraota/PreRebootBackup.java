@@ -192,9 +192,68 @@ final class PreRebootBackup {
         return records;
     }
 
+    enum Resume { EXPORT, RESTART, READY, PAUSED }
+
+    static Resume resume(Context context, SecretStore.OtaTask task, Record backup,
+                         String build, String slot) {
+        if (task.matches(build, slot)) return Resume.READY;
+        if (!task.waitingForReboot || backup == null || !backup.directory.getName().equals(task.backup)
+                || !backup.build.equals(task.build) || !backup.target.equals(task.slot)
+                || !backup.runningBuild.equals(build) || slot.equals(task.slot)
+                || !("A".equals(slot) || "B".equals(slot))) return Resume.PAUSED;
+        return wasExported(context, backup) ? Resume.RESTART : Resume.EXPORT;
+    }
+
+    static boolean usedByCurrentTask(Context context, Record record) {
+        SecretStore.OtaTask task = new SecretStore(context).otaTask();
+        return task != null && task.backup.equals(record.directory.getName());
+    }
+
+    static synchronized void deleteExported(Context context, String name) throws Exception {
+        Record record = find(context, name);
+        if (record == null) throw new IOException("这份备份已不可读取。");
+        if (usedByCurrentTask(context, record)) throw new IOException("这份备份仍用于当前任务。");
+        if (!wasExported(context, record)) throw new IOException("请先导出 ZIP 并完成回读校验。");
+        File root = directory(context).getCanonicalFile();
+        File source = new File(root, name);
+        File removed = new File(root, ".deleted-" + name);
+        File[] files = source.listFiles();
+        if (!source.equals(source.getCanonicalFile()) || files == null || files.length != PARTITIONS.length + 2
+                || removed.exists()) throw new IOException("备份目录与清单不符，无法删除。");
+        Set<String> expected = new HashSet<>(Arrays.asList("manifest.json", "SHA256SUMS.txt"));
+        for (String part : PARTITIONS) expected.add(fileName(part, record.target));
+        for (File file : files) {
+            if (!expected.remove(file.getName()) || !file.isFile() || !file.equals(file.getCanonicalFile()))
+                throw new IOException("备份目录含有未识别的文件，无法删除。");
+        }
+        if (!source.renameTo(removed)) throw new IOException("无法删除这份备份，请重试。");
+        backupExports(context).edit().remove(name).apply();
+        if (!cleanDeletedDirectory(removed))
+            throw new IOException("备份已移出记录，剩余文件将在下次打开助手时重试清理。");
+    }
+
+    private static boolean cleanDeletedDirectory(File folder) throws IOException {
+        if (!folder.equals(folder.getCanonicalFile())) return false;
+        File[] files = folder.listFiles();
+        if (files == null) return false;
+        for (File file : files) {
+            if (file.getName().matches("(boot|init_boot|vendor_boot|dtbo)_[ab]\\.img|manifest\\.json|SHA256SUMS\\.txt"))
+                file.delete();
+        }
+        return folder.delete();
+    }
+
     static synchronized List<Record> list(Context context) {
         List<Record> records = new ArrayList<>();
         try {
+            File root = directory(context).getCanonicalFile();
+            File[] removed = root.listFiles(file -> file.getName().startsWith(".deleted-pandora-original-"));
+            if (removed != null) {
+                for (File folder : removed) {
+                    try { cleanDeletedDirectory(folder); }
+                    catch (IOException ignored) { /* Retry when records are opened again. */ }
+                }
+            }
             for (File entry : directories(context)) {
                 try { records.add(read(entry)); }
                 catch (Exception ignored) { /* Skip incomplete or damaged local backups. */ }
@@ -237,14 +296,17 @@ final class PreRebootBackup {
         return new Record(directory, manifest.getString("running_build"), build, slot, images);
     }
 
-    static boolean wasExported(Context context, Record record) {
-        return context.getSharedPreferences("pre_reboot_backups", Context.MODE_PRIVATE)
-                .getBoolean(record.directory.getName(), false);
+    private static android.content.SharedPreferences backupExports(Context context) {
+        return context.getSharedPreferences("pre_reboot_backups", Context.MODE_PRIVATE);
     }
 
-    static void markExported(Context context, Record record) {
-        context.getSharedPreferences("pre_reboot_backups", Context.MODE_PRIVATE)
-                .edit().putBoolean(record.directory.getName(), true).apply();
+    static boolean wasExported(Context context, Record record) {
+        return backupExports(context).getBoolean(record.directory.getName(), false);
+    }
+
+    static void confirmExport(Context context, Record record, InputStream input, String sha) throws Exception {
+        verifyExport(input, sha);
+        backupExports(context).edit().putBoolean(record.directory.getName(), true).apply();
     }
 
     static String export(Record record, OutputStream output) throws Exception {

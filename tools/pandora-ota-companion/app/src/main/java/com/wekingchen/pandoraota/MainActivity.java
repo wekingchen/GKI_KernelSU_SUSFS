@@ -1772,11 +1772,11 @@ public final class MainActivity extends Activity {
         startOta.setOnClickListener(v -> confirmEndTask());
         startOta.setEnabled(!busy);
         startOta.setVisibility(View.VISIBLE);
-        if (!task.matches(liveOsVersion, liveSlotLabel)) {
-            if (task.waitingForReboot && latestBackup != null
-                    && liveOsVersion.equals(latestBackup.runningBuild)
-                    && !liveSlotLabel.equals(task.slot)) {
-                boolean exported = PreRebootBackup.wasExported(this, latestBackup);
+        PreRebootBackup.Resume resume = PreRebootBackup.resume(this, task, latestBackup,
+                liveOsVersion, liveSlotLabel);
+        if (resume != PreRebootBackup.Resume.READY) {
+            if (resume != PreRebootBackup.Resume.PAUSED) {
+                boolean exported = resume == PreRebootBackup.Resume.RESTART;
                 status(exported ? "等待重启到新系统" : "四个原始镜像已备份",
                         "目标 " + task.build + " · 槽 " + task.slot + (exported
                                 ? "\n原件已导出。按既定流程处理 init_boot 副本，重启后返回助手。"

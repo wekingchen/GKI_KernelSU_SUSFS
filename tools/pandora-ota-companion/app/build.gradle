@@ -15,8 +15,8 @@ android {
         minSdk 29
         targetSdk 35
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        versionCode 37
-        versionName '0.16.0-dev'
+        versionCode 38
+        versionName '0.16.1-dev'
     }
 
     signingConfigs {

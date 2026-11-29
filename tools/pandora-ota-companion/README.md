@@ -1,6 +1,6 @@
 # Pandora OTA 助手：当前使用说明
 
-当前开发版本 **0.16.0-dev**（versionCode 37）。仓库默认分支 dev，设备 Xiaomi 17 Pro / pandora。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
+当前开发版本 **0.16.1-dev**（versionCode 38）。仓库默认分支 dev，设备 Xiaomi 17 Pro / pandora。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
 
 App 的范围：重启前目标槽四镜像本地只读备份、重启后的常规 OTA 只读采集、GitHub 上传与接收跟踪、在手机填写原真机反馈工作流，以及仅在 ABI 阻断时按需执行的引导式只读诊断补采。电脑负责 fastboot boot；App 不执行 fastboot/flash、重启、切 slot 或分区写入，也不会自动晋升 LKG。
 
@@ -25,6 +25,8 @@ App 的范围：重启前目标槽四镜像本地只读备份、重启后的常�
 3. 备份目标槽的 `boot`、`init_boot`、`vendor_boot`、`dtbo` 到应用本地。四份完整通过 SHA-256 核对后才生成正式备份。此步骤可离线做，无需 GitHub PAT。
 4. 完成页的主按钮是「导出镜像和校验清单」。选择一个可以转存到电脑的位置。文件内有四个分区镜像、`manifest.json` 和 `SHA256SUMS.txt`。应用回读核对导出 ZIP，随后可为现有修补流程另取 `init_boot.img` 的副本。
 5. 重启后打开助手，工作台会按手机实际 Build 与槽位匹配此前的备份。确认 Root 可用后，点「检查并采集」进入上传和候选流程。
+
+已导出且通过回读校验的历史备份，可以在「记录」中打开对应版本的备份详情，选择「删除本地备份」。删除只影响 App 内副本，文件管理器中的导出 ZIP 会保留。当前任务关联的备份要等任务结束后才能删除。
 
 ### 已经重启或仅更新 Dxx 修订
 
