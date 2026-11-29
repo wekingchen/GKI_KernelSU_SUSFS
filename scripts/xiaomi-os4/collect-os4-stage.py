@@ -2,12 +2,17 @@
 """Read-only, provenance-bound stage snapshot. Workflow success is never a stage."""
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
+
+_spec408 = importlib.util.spec_from_file_location('ota408_proof', Path(__file__).with_name('ota408_promotion_proof.py'))
+_proof408 = importlib.util.module_from_spec(_spec408)
+_spec408.loader.exec_module(_proof408)
 
 REPO = 'wekingchen/GKI_KernelSU_SUSFS'
 CANDIDATE = 'xiaomi-sm8850-os4-ota-auto-candidate.yml'
@@ -111,6 +116,26 @@ def baseline_matches(rec, stock, image, symvers):
             and rec.get('observed_boot_completed') == '1'
             and rec.get('modules_basic_check') == 'PASS_HUMAN_ATTESTED')
 
+def trusted_lkg_source(run, stable):
+    """Ordinary custom builds remain manual; only the exact promoted #43 push is an exception."""
+    if (run.get('id') != stable.get('source_run_id') or
+            run.get('head_sha') != stable.get('source_head_sha') or
+            run.get('conclusion') != 'success'):
+        return False
+    if run.get('event') == 'workflow_dispatch':
+        return valid_run(run, 'xiaomi-sm8850-os4-custom.yml')
+    return (_proof408.exact_source(run)
+            and stable.get('generation') == 8
+            and stable.get('archive_tag') == 'pandora-os4-lkg-gen8'
+            and stable.get('stock_build') == _proof408.BUILD
+            and stable.get('stock_input_sha256') == _proof408.STOCK
+            and stable.get('stock_release_asset_id') == 804619319
+            and stable.get('image_sha256') == _proof408.IMAGE
+            and stable.get('boot_sha256') == _proof408.BOOT
+            and stable.get('anykernel_sha256') == _proof408.PACKAGE_SHA
+            and stable.get('reproduction', {}).get('symvers_sha256') == _proof408.SYMVERS)
+
+
 def versioned_lkg_snapshot(result, build, source, source_digest, root):
     """Render an already-published, exact same-stock LKG before old static ABI history.
 
@@ -142,9 +167,7 @@ def versioned_lkg_snapshot(result, build, source, source_digest, root):
             bool(re.fullmatch('[a-f0-9]{40}', head)),
             'current LKG source run is invalid')
     run = api(f'actions/runs/{run_id}')
-    require(run.get('id') == run_id and run.get('conclusion') == 'success' and
-            run.get('event') == 'workflow_dispatch' and
-            run.get('head_sha') == head and valid_run(run, 'xiaomi-sm8850-os4-custom.yml'),
+    require(trusted_lkg_source(run, stable),
             'current LKG source run is not a trusted successful custom build')
     tag = stable['archive_tag']
     release = api('releases/tags/' + tag)

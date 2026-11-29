@@ -181,6 +181,33 @@ class StageSnapshots(unittest.TestCase):
             self.assertFalse(result['safe_to_flash'])
 
 
+class Gen8AutomaticSource(unittest.TestCase):
+    def test_only_exact_gen8_automatic_source_is_trusted(self):
+        import copy
+        proof = m._proof408
+        run = dict(id=proof.RUN, head_sha=proof.HEAD, event='push',
+                   head_branch='dev', status='completed', conclusion='success',
+                   path='.github/workflows/xiaomi-sm8850-os4-custom.yml',
+                   repository={'full_name':m.REPO})
+        stable = dict(source_run_id=proof.RUN, source_head_sha=proof.HEAD,
+                      generation=8, archive_tag='pandora-os4-lkg-gen8',
+                      stock_build=proof.BUILD, stock_input_sha256=proof.STOCK,
+                      stock_release_asset_id=804619319, image_sha256=proof.IMAGE,
+                      boot_sha256=proof.BOOT, anykernel_sha256=proof.PACKAGE_SHA,
+                      reproduction={'symvers_sha256':proof.SYMVERS})
+        self.assertTrue(m.trusted_lkg_source(run, stable))
+        for key,value in (('head_sha','0'*40),('id',123),('event','pull_request'),
+                          ('head_branch','test'),('conclusion','failure'),
+                          ('repository',{'full_name':'other/repo'})):
+            with self.subTest(key=key):
+                self.assertFalse(m.trusted_lkg_source(dict(run, **{key:value}), stable))
+        for key,value in (('generation',9),('stock_build','OS4.0.9.0.XBLCNXM'),
+                          ('stock_input_sha256','0'*64),('stock_release_asset_id',1),
+                          ('image_sha256','0'*64),('anykernel_sha256','0'*64)):
+            with self.subTest(key=key):
+                self.assertFalse(m.trusted_lkg_source(run, dict(stable, **{key:value})))
+
+
 class LegacyInputAudit(unittest.TestCase):
     def test_actual_legacy_report_requires_explicit_pinned_boot_sha(self):
         report = dict(device='pandora',status='SAME_PINNED_BUILD',github_asset_id='689533830',

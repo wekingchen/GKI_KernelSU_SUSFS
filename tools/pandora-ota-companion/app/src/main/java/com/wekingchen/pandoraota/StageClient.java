@@ -91,6 +91,42 @@ final class StageClient {
                 ||(WORKFLOW.equals(workflow)&&"push".equals(event)))
             &&run.optString("head_sha").matches("[a-f0-9]{40}");
     }
+    static boolean trustedLkgSource(JSONObject run,JSONObject snapshot){
+        if(!"LKG_ARCHIVED".equals(snapshot.optString("stage")))return false;
+        if(trusted(run,"xiaomi-sm8850-os4-custom.yml"))return true;
+        // The one automatically triggered source was independently promoted as Gen8.
+        // Never treat arbitrary push runs or future OTA inputs as stable.
+        JSONObject repo=run.optJSONObject("repository");
+        if(!"push".equals(run.optString("event"))
+            ||run.optLong("id")!=46160899301L
+            ||!"f546cea33fe21052d68ca4f53608616c189c0468".equals(run.optString("head_sha"))
+            ||!"dev".equals(run.optString("head_branch"))
+            ||!"completed".equals(run.optString("status"))
+            ||!"success".equals(run.optString("conclusion"))
+            ||!".github/workflows/xiaomi-sm8850-os4-custom.yml".equals(run.optString("path"))
+            ||repo==null||!REPO.equals(repo.optString("full_name"))
+            ||!"OS4.0.8.0.XBLCNXM".equals(snapshot.optString("build"))
+            ||snapshot.optLong("stock_asset_id")!=804619319L
+            ||!"957ea67209374ce18465859bd5088bcb382b7518fd809cb30cfdfb3b636541a9".equals(snapshot.optString("stock_input_sha256"))
+            ||snapshot.optLong("source_run_id")!=run.optLong("id")
+            ||!run.optString("head_sha").equals(snapshot.optString("source_head_sha")))return false;
+        JSONArray proofs=snapshot.optJSONArray("release_assets");
+        if(proofs==null||proofs.length()!=3)return false;
+        int boot=0,zip=0,record=0;
+        for(int i=0;i<proofs.length();i++){
+            JSONObject p=proofs.optJSONObject(i);
+            if(p==null||!"pandora-os4-lkg-gen8".equals(p.optString("tag")))return false;
+            String name=p.optString("name"),sha=p.optString("sha256");
+            if(name.equals("OS4.0.8.0.XBLCNXM-Gen8-ORIGINAL-USER-ATTESTED-boot.img")&&
+                sha.equals("05d143ebf7808ba24accdbc2a16e52756dedc1c13673d0b5d610260326e901b5"))boot++;
+            else if(name.equals("OS4.0.8.0.XBLCNXM-Gen8-ORIGINAL-USER-ATTESTED-AnyKernel3.zip")&&
+                sha.equals("87fb098ff55232001c3f0f62c7ede21a91e89d3f7dc6d82b0b37fd61f1f59703"))zip++;
+            else if(name.equals("ota-lkg-promotion-record.json")&&
+                sha.equals("801f21137422801ade365a94b4bda5f996da832797d68d2831764aceea6f5a44"))record++;
+            else return false;
+        }
+        return boot==1&&zip==1&&record==1;
+    }
     static void validateEnvelope(JSONObject j,JSONObject run,JSONObject fixed)throws Exception{
         String stage=j.optString("stage"),sha=j.optString("stock_input_sha256");
         require("pandora-os4-stage-v1".equals(j.optString("schema"))&&REPO.equals(j.optString("repository"))
@@ -148,8 +184,7 @@ final class StageClient {
         JSONObject source=get("actions/runs/"+j.getLong("source_run_id"));
         require(source.optLong("id")==j.getLong("source_run_id")
                 &&source.optString("head_sha").equals(j.getString("source_head_sha"))
-                &&(trusted(source,FeedbackClient.SOURCE)||("LKG_ARCHIVED".equals(j.getString("stage"))
-                &&trusted(source,"xiaomi-sm8850-os4-custom.yml"))),"阶段证据来源运行不匹配");
+                &&(trusted(source,FeedbackClient.SOURCE)||trustedLkgSource(source,j)),"阶段证据来源运行不匹配");
         String stage=j.getString("stage");
         if(stage.equals("TESTBOOT_READY")||stage.equals("WAITING_HUMAN")){
             FeedbackClient.Candidate c=client.candidate(j.getLong("source_run_id"),true);

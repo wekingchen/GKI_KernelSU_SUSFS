@@ -4,6 +4,8 @@ on:
     branches: [dev]
     paths:
       - "scripts/xiaomi-os4/collect-os4-stage.py"
+      - "scripts/xiaomi-os4/ota408_promotion_proof.py"
+      - "scripts/xiaomi-os4/test_audit_stage.py"
       - ".github/workflows/pandora-os4-stage-status.yml"
       - ".github/config/ota-lkg-current.json"
       - ".github/config/ota-verified/**"
@@ -35,6 +37,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: "先检查可信阶段来源的正反例"
+        run: python3 scripts/xiaomi-os4/test_audit_stage.py -v
       - name: "只读核验当前输入、候选、人工记录和永久归档"
         env:
           GH_TOKEN: ${{ github.token }}
