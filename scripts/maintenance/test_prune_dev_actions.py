@@ -83,6 +83,32 @@ class SafeActionPrune(unittest.TestCase):
             self.assertEqual(m.make_plan([dict(sample, **changes)], set(), 9999)[0], [])
         self.assertEqual(m.make_plan([sample], {rid}, 9999)[0], [])
 
+    def test_retired_success_exact_identity_only(self):
+        rid = 46157386220
+        sample = run(rid, name="小米17 Pro OS4 / 4.0.8 原厂模块差异只读核验")
+        sample["head_branch"] = "audit/pandora-408-stock-abi-delta"
+        self.assertEqual(m.make_plan([sample], set(), 9999)[0], [rid])
+        for changes in ({"id":46154406781}, {"head_branch":"dev"},
+                        {"event":"workflow_dispatch"}, {"conclusion":"failure"}):
+            self.assertEqual(m.make_plan([dict(sample, **changes)], set(), 9999)[0], [])
+        self.assertEqual(m.make_plan([sample], {rid}, 9999)[0], [])
+
+    def test_stage_duplicate_requires_exact_success_and_preserves_first_failure(self):
+        fixed = run(46231518510, name=m.GEN8_STAGE_NAME, event="push")
+        fixed.update(head_branch="dev", head_sha="ec0d01bcdb12fc4dbce96f39fe0946e3cf03a068")
+        def failure(rid):
+            r=run(rid, name=m.GEN8_STAGE_NAME, event="workflow_run", conclusion="failure")
+            r.update(head_branch="dev", head_sha="54a3e717e42390d6017408fbcb86f5aa2cd95fd3")
+            return r
+        first,dup1,dup2=[failure(x) for x in (46230317578,46230331285,46230350079)]
+        all_runs=[first,dup1,dup2,fixed]
+        self.assertEqual(m.make_plan(all_runs,set(),9999)[0],[46230331285,46230350079])
+        self.assertEqual(m.make_plan(all_runs[:-1],set(),9999)[0],[])
+        self.assertEqual(m.make_plan(all_runs,{46230331285},9999)[0],[46230350079])
+        self.assertEqual(m.make_plan(all_runs,set(),9999,active_pr_heads={dup1["head_sha"]})[0],[])
+        self.assertEqual(m.make_plan([first,dup1,dup2,dict(fixed,conclusion="failure")],set(),9999)[0],[])
+        self.assertEqual(m.make_plan([first,dict(dup1,head_sha="0"*40),fixed],set(),9999)[0],[])
+
     def test_document_references_pin_run_ids(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "docs"
