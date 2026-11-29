@@ -19,6 +19,10 @@ on:
       - "scripts/xiaomi-os4/collect-os4-stage.py"
       - "scripts/xiaomi-os4/test_ota_v2_workflow_shell_syntax.py"
       - "scripts/xiaomi-os4/test_ota_v2_recovery_plan.py"
+      - "scripts/xiaomi-os4/test_ota_v2_recheck.py"
+      - "scripts/xiaomi-os4/dispatch-ota-v2-recheck.sh"
+      - "scripts/xiaomi-os4/validate-ota-v2-recheck.sh"
+      - ".github/workflows/pandora-os4-ota-v2-recheck.yml"
       - "scripts/xiaomi-os4/test_ota_v2_task_availability.py"
       - "scripts/xiaomi-os4/plan-ota-v2-recovery.py"
       - ".github/workflows/pandora-os4-ota-diagnostic-intake.yml"
@@ -39,6 +43,10 @@ on:
       - "scripts/xiaomi-os4/collect-os4-stage.py"
       - "scripts/xiaomi-os4/test_ota_v2_workflow_shell_syntax.py"
       - "scripts/xiaomi-os4/test_ota_v2_recovery_plan.py"
+      - "scripts/xiaomi-os4/test_ota_v2_recheck.py"
+      - "scripts/xiaomi-os4/dispatch-ota-v2-recheck.sh"
+      - "scripts/xiaomi-os4/validate-ota-v2-recheck.sh"
+      - ".github/workflows/pandora-os4-ota-v2-recheck.yml"
       - "scripts/xiaomi-os4/test_ota_v2_task_availability.py"
       - "scripts/xiaomi-os4/plan-ota-v2-recovery.py"
       - ".github/workflows/pandora-os4-ota-diagnostic-intake.yml"
@@ -65,7 +73,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m py_compile scripts/xiaomi-os4/ota-v2-abi-diagnostics.py scripts/xiaomi-os4/make-ota-v2-diagnostic-task.py scripts/xiaomi-os4/verify-ota-v2-diagnostic-evidence.py scripts/xiaomi-os4/plan-ota-v2-recovery.py scripts/xiaomi-os4/collect-os4-stage.py
-          bash -n scripts/xiaomi-os4/run-ota-v2-diagnostics.sh
+          for script in run-ota-v2-diagnostics.sh dispatch-ota-v2-recheck.sh validate-ota-v2-recheck.sh; do
+            bash -n "scripts/xiaomi-os4/$script"
+          done
           python3 -m unittest discover -s scripts/xiaomi-os4 -p 'test_ota_v2_*.py' -v
 
   replay-os406:

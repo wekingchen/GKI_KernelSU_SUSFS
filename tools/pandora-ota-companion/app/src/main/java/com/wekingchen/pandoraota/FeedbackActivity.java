@@ -33,6 +33,8 @@ public final class FeedbackActivity extends Activity {
     private long generation;
     private final Runnable pollTask=() -> pollSubmission(false);
 
+    static final String SOURCE_RUN = "pandora.source_run";
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);secrets=new SecretStore(this);store=new FeedbackStore(this);submission=store.submission();
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -40,13 +42,13 @@ public final class FeedbackActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         LinearLayout shell=column();shell.setBackgroundColor(BG);setContentView(shell);
         if(Build.VERSION.SDK_INT>=35)getWindow().getDecorView().setOnApplyWindowInsetsListener((v,insets)->{
-            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());shell.setPadding(0,bars.top,0,bars.bottom);return insets;
+            android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());shell.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
-        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(dp(12),dp(8),dp(18),dp(8));shell.addView(top,new LinearLayout.LayoutParams(-1,dp(60)));
-        Button back=button("返回",false);back.setContentDescription("返回工作台");top.addView(back,new LinearLayout.LayoutParams(dp(72),dp(42)));back.setOnClickListener(v->finish());
+        LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(dp(12),dp(8),dp(18),dp(8));shell.addView(top,new LinearLayout.LayoutParams(-1,-2));
+        Button back=button("返回",false);back.setContentDescription("返回工作台");top.addView(back,new LinearLayout.LayoutParams(-2,-2));back.setOnClickListener(v->finish());
         TextView title=text("真机测试反馈",20,INK,true);top.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout body=column();body.setPadding(dp(18),dp(8),dp(18),dp(28));scroll.addView(body);
+        LinearLayout body=column();body.setPadding(dp(OtaUi.PAGE_INSET),dp(8),dp(OtaUi.PAGE_INSET),dp(30));scroll.addView(body);
         TextView intro=text("电脑临时启动 → 手机测试 → 本机提交",12,MUTED,false);body.addView(intro);
         LinearLayout source=card(body,"01  测试对象","选择电脑刚才实际测试的待测 boot");
         chooseButton=button("选择候选",false);source.addView(chooseButton,space(12));chooseButton.setOnClickListener(v->chooseCandidate());
@@ -96,7 +98,16 @@ public final class FeedbackActivity extends Activity {
         });
         Button history=button("历史反馈",false);receipt.addView(history,space(8));history.setOnClickListener(v->showHistory());
         restore();renderEvidence();renderControls();
-        if(!pending())readEvidence();
+        if (!pending()) {
+            long expected = getIntent().getLongExtra(SOURCE_RUN, 0);
+            String savedRun = runField.getText().toString().trim();
+            if (expected > 0 && (savedRun.isEmpty() || savedRun.equals(Long.toString(expected)))) {
+                runField.setText(Long.toString(expected));
+                loadCandidate();
+            } else {
+                readEvidence();
+            }
+        }
     }
     private FeedbackClient client(){return new FeedbackClient(secrets.repo(),loadToken());}
     private String loadToken(){try{return secrets.loadToken();}catch(Exception e){throw new IllegalStateException("无法读取加密令牌，请在设置中重新保存",e);}}
@@ -272,11 +283,14 @@ public final class FeedbackActivity extends Activity {
     private String time(long millis){return new SimpleDateFormat("MM-dd HH:mm:ss",Locale.CHINA).format(new Date(millis));}
     private static String message(Exception e){String s=e.getMessage();return s==null?"操作未完成":s.length()>240?s.substring(0,240):s;}
     private LinearLayout column(){LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;}
-    private LinearLayout card(LinearLayout parent,String title,String sub){LinearLayout c=column();c.setPadding(dp(18),dp(18),dp(18),dp(18));c.setBackground(round(Color.WHITE,22));c.setElevation(dp(1));parent.addView(c,space(18));c.addView(text(title,17,INK,true));c.addView(text(sub,11,MUTED,false),space(5));return c;}
+    private LinearLayout card(LinearLayout parent,String title,String sub){LinearLayout c=column();c.setPadding(dp(18),dp(18),dp(18),dp(18));c.setBackground(round(Color.WHITE,OtaUi.CARD_RADIUS));c.setElevation(dp(1));parent.addView(c,space(18));c.addView(text(title,17,INK,true));c.addView(text(sub,11,MUTED,false),space(5));return c;}
     private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setLineSpacing(dp(3),1);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
     private CheckBox check(String s){CheckBox c=new CheckBox(this);c.setText(s);c.setTextSize(12);c.setTextColor(INK);c.setButtonTintList(ColorStateList.valueOf(BLUE));return c;}
     private EditText field(String hint,boolean number){EditText e=new EditText(this);e.setHint(hint);e.setTextSize(14);e.setTextColor(INK);e.setPadding(dp(12),dp(11),dp(12),dp(11));e.setBackground(round(Color.rgb(243,246,252),12));e.setInputType(number?InputType.TYPE_CLASS_NUMBER:InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);return e;}
-    private Button button(String s,boolean primary){Button b=new Button(this);b.setText(s);b.setTextSize(13);b.setAllCaps(false);b.setMinHeight(dp(44));b.setMinimumHeight(dp(44));b.setTextColor(primary?Color.WHITE:BLUE);b.setBackground(round(primary?BLUE:Color.rgb(233,241,255),14));return b;}
+    private Button button(String title, boolean primary) {
+        return OtaUi.button(this, title, primary);
+    }
+
     private GradientDrawable round(int color,int radius){GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;}
     private LinearLayout.LayoutParams space(int top){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(top);return p;}
     private int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);}

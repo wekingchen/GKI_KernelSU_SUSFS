@@ -83,6 +83,54 @@ final class SecretStore {
         prefs.edit().putString("last_archive", path).apply();
     }
 
+    static final class OtaTask {
+        final String build, slot, revision, backup, archive;
+        final boolean waitingForReboot;
+
+        OtaTask(String build, String slot, String revision, String backup, String archive, boolean waitingForReboot) {
+            this.build = build;
+            this.slot = slot;
+            this.revision = revision;
+            this.backup = backup;
+            this.archive = archive;
+            this.waitingForReboot = waitingForReboot;
+        }
+
+        boolean matches(String liveBuild, String liveSlot) {
+            return build.equals(liveBuild) && slot.equals(liveSlot);
+        }
+
+        OtaTask withArchive(String path) {
+            return new OtaTask(build, slot, revision, backup, path, false);
+        }
+    }
+
+    OtaTask otaTask() {
+        try {
+            JSONObject value = new JSONObject(prefs.getString("ota_task", ""));
+            return new OtaTask(value.getString("build"), value.getString("slot"), value.getString("revision"),
+                    value.getString("backup"), value.getString("archive"), value.getBoolean("waiting_for_reboot"));
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    void saveOtaTask(OtaTask task) throws Exception {
+        JSONObject value = new JSONObject();
+        value.put("build", task.build);
+        value.put("slot", task.slot);
+        value.put("revision", task.revision);
+        value.put("backup", task.backup);
+        value.put("archive", task.archive);
+        value.put("waiting_for_reboot", task.waitingForReboot);
+        if (!prefs.edit().putString("ota_task", value.toString()).commit())
+            throw new IllegalStateException("无法保存本次 OTA 进度");
+    }
+
+    void clearOtaTask() {
+        prefs.edit().remove("ota_task").apply();
+    }
+
     File[] archives() {
         File base = new File(context.getExternalFilesDir(null), "captures");
         File[] files = base.listFiles(f ->
@@ -100,7 +148,7 @@ final class SecretStore {
         }
     }
 
-    void confirmedUpload(String path, long bytes, GitHubUploader.Result result) throws Exception {
+    synchronized void confirmedUpload(String path, long bytes, GitHubUploader.Result result) throws Exception {
         JSONObject all = receipts();
         JSONObject info = new JSONObject();
         info.put("bytes", bytes);
@@ -141,7 +189,12 @@ final class SecretStore {
     }
 
     private JSONObject selectedReceipt() {
-        return receipts().optJSONObject(lastArchive());
+        return receipt(lastArchive());
+    }
+
+    private JSONObject receipt(String path) {
+        JSONObject info = receipts().optJSONObject(path);
+        return info != null && repo().equals(info.optString("repo")) ? info : null;
     }
 
     String lastReleaseUrl() {
@@ -149,18 +202,23 @@ final class SecretStore {
         return info == null ? "" : info.optString("release", "");
     }
 
-    long lastReleaseId() {
-        JSONObject info = selectedReceipt();
+    long lastReleaseId() { return releaseId(lastArchive()); }
+
+    long releaseId(String path) {
+        JSONObject info = receipt(path);
         return info == null ? 0 : info.optLong("release_id", 0);
     }
 
-    long lastAssetId() {
-        JSONObject info = selectedReceipt();
+    long lastAssetId() { return assetId(lastArchive()); }
+
+    long assetId(String path) {
+        JSONObject info = receipt(path);
         return info == null ? 0 : info.optLong("asset_id", 0);
     }
 
-    void markDispatchSucceeded() throws Exception {
-        String path = lastArchive();
+    void markDispatchSucceeded() throws Exception { markDispatchSucceeded(lastArchive()); }
+
+    synchronized void markDispatchSucceeded(String path) throws Exception {
         JSONObject all = receipts();
         JSONObject info = all.optJSONObject(path);
         if (info == null || !repo().equals(info.optString("repo"))) {
@@ -173,8 +231,10 @@ final class SecretStore {
         }
     }
 
-    String intakeState() {
-        JSONObject info = selectedReceipt();
+    String intakeState() { return intakeState(lastArchive()); }
+
+    String intakeState(String path) {
+        JSONObject info = receipt(path);
         return info == null ? "PENDING" : info.optString("intake", "PENDING");
     }
 
@@ -183,13 +243,14 @@ final class SecretStore {
         return "ACCEPTED".equals(state) || "ALREADY_CURRENT".equals(state);
     }
 
-    void recordIntake(String state) throws Exception {
+    void recordIntake(String state) throws Exception { recordIntake(lastArchive(), state); }
+
+    synchronized void recordIntake(String path, String state) throws Exception {
         if (!("PENDING".equals(state) || "ACCEPTED".equals(state)
                 || "ALREADY_CURRENT".equals(state) || "REJECTED".equals(state)
                 || "REVIEW_REQUIRED".equals(state))) {
             throw new IllegalArgumentException("未知 OTA 接收状态");
         }
-        String path = lastArchive();
         JSONObject all = receipts();
         JSONObject info = all.optJSONObject(path);
         if (info == null || !repo().equals(info.optString("repo", ""))) {
@@ -201,12 +262,14 @@ final class SecretStore {
             throw new IllegalStateException("无法保存 OTA 后端接收状态");
     }
 
-    boolean dispatched() {
-        JSONObject info = selectedReceipt();
+    boolean dispatched() { return dispatched(lastArchive()); }
+
+    boolean dispatched(String path) {
+        JSONObject info = receipt(path);
         return info != null && info.optBoolean("dispatched", false);
     }
 
-    void forgetArchive() {
+    synchronized void forgetArchive() {
         String removed = lastArchive();
         JSONObject all = receipts();
         all.remove(removed);
