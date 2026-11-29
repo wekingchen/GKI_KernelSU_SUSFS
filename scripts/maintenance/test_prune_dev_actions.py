@@ -72,6 +72,17 @@ class SafeActionPrune(unittest.TestCase):
         deleted,_=m.make_plan(samples,{45196414652},9999)
         self.assertEqual(set(deleted),{1,2})
 
+    def test_exact_retired_os408_failure_only(self):
+        rid = 46156645596
+        sample = run(rid, name="小米17 Pro OS4 / 4.0.8 EEXIST 临时启动包（仅 fastboot boot）",
+                     conclusion="failure")
+        sample["head_branch"] = "audit/pandora-408-stock-abi-delta"
+        self.assertEqual(m.make_plan([sample], set(), 9999)[0], [rid])
+        for changes in ({"conclusion":"success"}, {"head_branch":"dev"},
+                        {"event":"workflow_dispatch"}, {"id":46156515401}):
+            self.assertEqual(m.make_plan([dict(sample, **changes)], set(), 9999)[0], [])
+        self.assertEqual(m.make_plan([sample], {rid}, 9999)[0], [])
+
     def test_document_references_pin_run_ids(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "docs"
