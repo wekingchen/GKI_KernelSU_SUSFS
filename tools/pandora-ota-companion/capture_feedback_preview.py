@@ -155,7 +155,7 @@ def main():
     time.sleep(1)
     tap_text('工作台')
     root = screen()
-    if not any('本次 OTA' in n.get('text', '') for n in root.iter('node')):
+    if not any('此设备无法运行 OTA 任务' in n.get('text', '') for n in root.iter('node')):
         raise RuntimeError('stage card did not appear')
     capture(output.with_name('stage-status.png'))
     print('Native stage status card preview captured')

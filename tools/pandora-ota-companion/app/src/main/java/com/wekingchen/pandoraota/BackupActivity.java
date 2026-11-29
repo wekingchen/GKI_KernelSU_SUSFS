@@ -24,6 +24,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class BackupActivity extends Activity {
+    static final String START_TASK = "start_ota_task";
+    static final String OPEN_BACKUP = "open_ota_backup";
     private static final int EXPORT = 201;
     private static final int BG = Color.rgb(247, 249, 253), INK = Color.rgb(24, 34, 53);
     private static final int MUTED = Color.rgb(112, 124, 145), BLUE = Color.rgb(35, 105, 230);
@@ -140,7 +142,15 @@ public final class BackupActivity extends Activity {
 
     private void loadRecent() {
         run("正在读取最近的备份…", false, () -> {
-            PreRebootBackup.Record recent = PreRebootBackup.latest(this);
+            String requested = getIntent().getStringExtra(OPEN_BACKUP);
+            if (requested == null && getIntent().getBooleanExtra(START_TASK, false)) {
+                SecretStore.OtaTask task = new SecretStore(this).otaTask();
+                if (task == null || task.backup.isEmpty()) return "";
+                requested = task.backup;
+            }
+            boolean explicit = requested != null;
+            PreRebootBackup.Record recent = requested == null
+                    ? PreRebootBackup.latest(this) : PreRebootBackup.find(this, requested);
             String current = RootCollector.currentOsVersion();
             String slot = RootCollector.currentSlotLabel();
             boolean beforeRestart = recent != null && current.equals(recent.runningBuild)
@@ -148,7 +158,12 @@ public final class BackupActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 record = recent;
-                if (beforeRestart) showStep(Step.SAVED);
+                if (recent != null && (beforeRestart || explicit)) showStep(Step.SAVED);
+                if (recent == null && getIntent().hasExtra(OPEN_BACKUP)) {
+                    form.setVisibility(View.GONE);
+                    primary.setVisibility(View.GONE);
+                    setStatus("这份备份已不可读取。", true);
+                }
             });
             return "";
         });
@@ -207,6 +222,10 @@ public final class BackupActivity extends Activity {
                         progress.setProgress(completed);
                         setStatus(detail, false);
                     }));
+            if (getIntent().getBooleanExtra(START_TASK, false)) {
+                new SecretStore(this).saveOtaTask(new SecretStore.OtaTask(
+                        result.build, result.target, "", result.directory.getName(), "", true));
+            }
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 record = result;
@@ -238,7 +257,8 @@ public final class BackupActivity extends Activity {
         run("正在导出并回读校验…", true, () -> {
             PreRebootBackup.Record current;
             try {
-                current = PreRebootBackup.latest(this);
+                current = expectedName != null && expectedName.endsWith(".zip")
+                        ? PreRebootBackup.find(this, expectedName.substring(0, expectedName.length() - 4)) : null;
                 if (current == null || !current.exportName().equals(expectedName))
                     throw new IOException("待导出的备份已变化，请重新选择。");
                 OutputStream output = getContentResolver().openOutputStream(destination, "w");
@@ -277,7 +297,9 @@ public final class BackupActivity extends Activity {
         installed.setEnabled(!busy);
         primary.setEnabled(!busy);
         primary.setAlpha(busy ? .5f : 1f);
-        secondary.setVisibility(!busy && (step != Step.FORM || record != null) ? View.VISIBLE : View.GONE);
+        boolean viewOnly = getIntent().hasExtra(OPEN_BACKUP);
+        secondary.setVisibility(!busy && !viewOnly && (step != Step.FORM || record != null)
+                ? View.VISIBLE : View.GONE);
         switch (step) {
             case FORM:
                 primary.setText("检查版本和槽位");
@@ -288,8 +310,11 @@ public final class BackupActivity extends Activity {
                 secondary.setText("返回修改");
                 break;
             case SAVED:
+                if (getIntent().getBooleanExtra(START_TASK, false)) secondary.setVisibility(View.GONE);
                 boolean exported = PreRebootBackup.wasExported(this, record);
-                summary.setText(record.build + " · 目标槽 " + record.target + "\n\n" + (exported
+                summary.setText(record.build + " · 目标槽 " + record.target + "\n\n" + (viewOnly
+                        ? (exported ? "曾导出并校验过 ZIP。" : "四个镜像已保存在助手。")
+                        : exported
                         ? "ZIP 已导出并校验。继续处理 init_boot 时，请使用副本。重启后回到工作台。"
                         : "四个镜像已保存到助手。导出后请保留原件和 SHA-256 清单。"));
                 primary.setText(exported ? "再次导出 ZIP" : "导出镜像和校验清单");

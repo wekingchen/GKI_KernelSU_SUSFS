@@ -180,12 +180,39 @@ final class PreRebootBackup {
     }
 
     static synchronized Record latest(Context context) throws Exception {
+        File[] records = directories(context);
+        return records.length == 0 ? null : read(records[0]);
+    }
+
+    private static File[] directories(Context context) throws IOException {
         File[] records = directory(context).listFiles(file -> file.isDirectory()
                 && file.getName().startsWith("pandora-original-"));
-        if (records == null || records.length == 0) return null;
+        if (records == null) return new File[0];
         Arrays.sort(records, Comparator.comparingLong(File::lastModified).reversed());
+        return records;
+    }
+
+    static synchronized List<Record> list(Context context) {
+        List<Record> records = new ArrayList<>();
+        try {
+            for (File entry : directories(context)) {
+                try { records.add(read(entry)); }
+                catch (Exception ignored) { /* Skip incomplete or damaged local backups. */ }
+            }
+        } catch (IOException ignored) { /* Local storage is unavailable. */ }
+        return records;
+    }
+
+    static synchronized Record find(Context context, String name) throws Exception {
+        for (File entry : directories(context)) {
+            if (entry.getName().equals(name)) return read(entry);
+        }
+        return null;
+    }
+
+    private static Record read(File directory) throws Exception {
         JSONObject manifest;
-        try (InputStream input = new FileInputStream(new File(records[0], "manifest.json"))) {
+        try (InputStream input = new FileInputStream(new File(directory, "manifest.json"))) {
             manifest = new JSONObject(new String(readAtMost(input, 8193), StandardCharsets.UTF_8));
         }
         String build = manifest.getString("target_build_user_confirmed");
@@ -197,17 +224,17 @@ final class PreRebootBackup {
         for (int i = 0; i < PARTITIONS.length; i++) {
             JSONObject entry = images.getJSONObject(i);
             String name = fileName(PARTITIONS[i], slot);
-            File image = new File(records[0], name);
+            File image = new File(directory, name);
             if (!name.equals(entry.getString("name")) || !entry.getString("sha256").matches("[a-f0-9]{64}")
                     || !image.isFile() || image.length() < 4096 || image.length() > MAX_IMAGE
                     || image.length() != entry.getLong("bytes"))
                 throw new IOException("本地备份缺失或大小变化：" + name);
         }
-        File sums = new File(records[0], "SHA256SUMS.txt");
+        File sums = new File(directory, "SHA256SUMS.txt");
         if (sums.length() == 0 || sums.length() > 4096
                 || !GitHubUploader.sha256(sums).equals(manifest.getString("sha256sums_sha256")))
             throw new IOException("本地校验清单缺失或变化。");
-        return new Record(records[0], manifest.getString("running_build"), build, slot, images);
+        return new Record(directory, manifest.getString("running_build"), build, slot, images);
     }
 
     static boolean wasExported(Context context, Record record) {

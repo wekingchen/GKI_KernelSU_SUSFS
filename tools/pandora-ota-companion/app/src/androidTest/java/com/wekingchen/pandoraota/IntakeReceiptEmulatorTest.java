@@ -20,6 +20,36 @@ public class IntakeReceiptEmulatorTest {
     }
 
     @Test
+    public void currentTaskResumesIndependentlyOfRecordSelection() throws Exception {
+        android.content.Context context = androidx.test.core.app.ApplicationProvider.getApplicationContext();
+        SecretStore store = new SecretStore(context);
+        String original = store.lastArchive();
+        SecretStore.OtaTask priorTask = store.otaTask();
+        String build = "OS4.0.8.0.XBLCNXM";
+        try {
+            store.saveOtaTask(new SecretStore.OtaTask(build, "B", "", "original-B", "", true));
+            store.saveArchive("/history/older.zip");
+            SecretStore restored = new SecretStore(context);
+            SecretStore.OtaTask task = restored.otaTask();
+            assertTrue(task.waitingForReboot);
+            assertEquals("original-B", task.backup);
+            assertFalse(task.matches(build, "A"));
+            assertTrue(task.matches(build, "B"));
+
+            restored.saveOtaTask(task.withArchive("/current/capture-B.zip"));
+            restored.saveArchive("/history/another.zip");
+            SecretStore.OtaTask resumed = new SecretStore(context).otaTask();
+            assertEquals("/current/capture-B.zip", resumed.archive);
+            assertEquals("original-B", resumed.backup);
+            assertFalse(resumed.waitingForReboot);
+        } finally {
+            if (priorTask == null) store.clearOtaTask();
+            else store.saveOtaTask(priorTask);
+            store.saveArchive(original);
+        }
+    }
+
+    @Test
     public void noServerReportIsPending() throws Exception {
         assertEquals("PENDING", GitHubUploader.parseIntakeReceipt(
                 draft("Unverified read-only mobile snapshot"), 567, SHA));
