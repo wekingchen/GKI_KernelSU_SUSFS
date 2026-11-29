@@ -184,33 +184,7 @@ public final class MainActivity extends Activity {
         bootOption.setVisibility(View.GONE);
 
 
-        rootButton.setOnClickListener(v -> {
-            rootStatus.setVisibility(View.VISIBLE);
-            rootStatus.setText("正在请求 Root 授权…");
-            rootPill.setText("Root 检查中");
-            runTask("正在请求 Root 授权…", () -> {
-                try {
-                    String identityResult = RootCollector.checkRoot();
-                    runOnUiThread(() -> {
-                        rootPill.setText("✓  Root 已授权");
-                        rootPill.setTextColor(Color.rgb(31, 117, 93));
-                        rootPill.setBackground(round(Color.rgb(229, 247, 240), dp(18)));
-                        rootButton.setVisibility(View.GONE);
-                        rootStatus.setVisibility(View.GONE);
-                        rootStatus.setText("授权成功 · " + identityResult);
-                    });
-                    return "Root 已授权，可以开始采集";
-                } catch (Exception e) {
-                    String explanation = safeMessage(e);
-                    runOnUiThread(() -> {
-                        rootPill.setText("Root 未授权");
-                        rootPill.setTextColor(WARNING);
-                        rootStatus.setText("授权失败 · " + explanation);
-                    });
-                    throw e;
-                }
-            });
-        });
+        rootButton.setOnClickListener(v -> checkRootInSettings());
 
         LinearLayout stageCard = surfaceCard(work, dp(13), dp(20));
         stageCard.addView(iconBox(R.drawable.ic_shield_simple, dp(43), dp(10)));
@@ -272,18 +246,18 @@ public final class MainActivity extends Activity {
         LinearLayout activeFileRow = new LinearLayout(this);
         activeFileRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
         recordCard.addView(activeFileRow);
-        activeFileRow.addView(iconBox(R.drawable.ic_file_zip, dp(58), dp(18)));
-        recordFileState = text("", 15, INK, true);
-        recordFileState.setTextIsSelectable(true);
-        LinearLayout.LayoutParams recordTextParams = new LinearLayout.LayoutParams(0, -2, 1);
-        recordTextParams.leftMargin = dp(14);
-        activeFileRow.addView(recordFileState, recordTextParams);
+        activeFileRow.addView(iconBox(R.drawable.ic_file_zip, dp(36), dp(10)));
+        TextView recordHeading = text("采集包", 16, INK, true);
+        LinearLayout.LayoutParams headingParams = new LinearLayout.LayoutParams(0, -2, 1);
+        headingParams.leftMargin = dp(10);
+        activeFileRow.addView(recordHeading, headingParams);
 
         chooseArchiveButton = button("切换文件", false);
-        chooseArchiveButton.setMinHeight(0);
-        chooseArchiveButton.setMinimumHeight(0);
-        activeFileRow.addView(chooseArchiveButton, new LinearLayout.LayoutParams(-2, dp(42)));
+        activeFileRow.addView(chooseArchiveButton, new LinearLayout.LayoutParams(-2, -2));
         chooseArchiveButton.setOnClickListener(v -> chooseArchive());
+        recordFileState = text("", 15, INK, true);
+        recordFileState.setTextIsSelectable(true);
+        recordCard.addView(recordFileState, blockParams(dp(12)));
 
         View recordDivider = new View(this);
         recordDivider.setBackgroundColor(BORDER);
@@ -815,6 +789,32 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("稍后提醒", null).show();
     }
 
+    private void checkRootInSettings() {
+        if (busy) return;
+        busy = true;
+        rootPill.setText("Root 检查中");
+        rootStatus.setVisibility(View.VISIBLE);
+        rootStatus.setText("正在检查 Root 授权…");
+        refresh();
+        worker.execute(() -> {
+            String failure = "";
+            try { RootCollector.checkRoot(); }
+            catch (Exception e) { failure = safeMessage(e); }
+            String detail = failure;
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                boolean authorized = detail.isEmpty();
+                rootPill.setText(authorized ? "✓  Root 已授权" : "Root 未授权");
+                rootPill.setTextColor(authorized ? Color.rgb(31, 117, 93) : WARNING);
+                rootPill.setBackground(round(authorized ? Color.rgb(229, 247, 240) : FIELD, dp(18)));
+                rootStatus.setVisibility(authorized ? View.GONE : View.VISIBLE);
+                rootStatus.setText(authorized ? "Root 已授权" : "授权检查失败 · " + detail);
+                rootButton.setVisibility(authorized ? View.GONE : View.VISIBLE);
+                finishBusy();
+            });
+        });
+    }
+
     private void verifyGitHubConnection() {
         if (busy) return;
         String repo = store.repo();
@@ -1228,7 +1228,7 @@ public final class MainActivity extends Activity {
         File[] allArchives = store.archives();
         localCount.setText(allArchives.length + backupHistory.size() == 0 ? ""
                 : (allArchives.length + backupHistory.size()) + " 份文件记录");
-        recordFileState.setText(exists ? captureIdentityLabel(file) + "\n" + size(file.length())
+        recordFileState.setText(exists ? captureSummary(file) + " · " + size(file.length())
                 : "尚无采集记录");
         recordCard.setVisibility(exists && recordsExpanded ? View.VISIBLE : View.GONE);
         recordUploadButton.setVisibility(exists && !uploaded ? View.VISIBLE : View.GONE);
@@ -1247,7 +1247,8 @@ public final class MainActivity extends Activity {
         uploadBar.setVisibility(showProgress ? View.VISIBLE : View.GONE);
         uploadNumbers.setVisibility(showProgress ? View.VISIBLE : View.GONE);
         uploadSpeed.setVisibility(showProgress ? View.VISIBLE : View.GONE);
-        chooseArchiveButton.setEnabled(!busy && store.archives().length > 0);
+        chooseArchiveButton.setVisibility(allArchives.length > 1 ? View.VISIBLE : View.GONE);
+        chooseArchiveButton.setEnabled(!busy);
         boolean intakeTerminal = "ACCEPTED".equals(state)
                 || "ALREADY_CURRENT".equals(state) || "REJECTED".equals(state)
                 || "REVIEW_REQUIRED".equals(state);
@@ -1289,6 +1290,16 @@ public final class MainActivity extends Activity {
         refreshArchiveListing(file);
         updateIntakeTracking();
         renderOta();
+    }
+
+    private String captureSummary(File file) {
+        try {
+            RootCollector.CaptureIdentity identity = RootCollector.inspectCaptureIdentity(file);
+            String revision = identity.softwareRevision.isEmpty() ? "" : "修订 " + identity.softwareRevision + " · ";
+            return identity.build + "\n" + revision + "槽 " + identity.slotLabel;
+        } catch (Exception e) {
+            return "采集身份待核验";
+        }
     }
 
     private String captureIdentityLabel(File file) {
@@ -1916,7 +1927,8 @@ public final class MainActivity extends Activity {
     private String captureStatus(String state, boolean dispatched) {
         if (!dispatched) return "已上传 · 接收通知待发送";
         switch (state) {
-            case "ACCEPTED": case "ALREADY_CURRENT": return "GitHub 已接收这份采集包";
+            case "ACCEPTED": return "接收成功 · 兼容性另行验证";
+            case "ALREADY_CURRENT": return "与现有输入一致 · 无需重复分析";
             case "REVIEW_REQUIRED": return "已接收 · 等待人工核对";
             case "REJECTED": return "这份采集包未被接收";
             default: return "已上传 · 等待 GitHub 接收";
