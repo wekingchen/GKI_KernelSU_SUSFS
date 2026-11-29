@@ -23,7 +23,7 @@
 | 项目 | 已确认的状态 |
 | --- | --- |
 | 当前 LKG | **OS4.0.8.0.XBLCNXM / Gen8**，功能内核 #43 经两次持久重启和功能检查，已完成晋升 #10 |
-| LKG 复现、归档 | Gen7 严格复现（配置、Module.symvers 与归一化 Image）及 10 项资产完整性校验通过；公开 Release `pandora-os4-lkg-gen7`，原始真机确认包与 CI-only 复现包严格分开 |
+| LKG 复现、归档 | Gen8 晋升记录已核对配置、Module.symvers 与归一化 Image。真机确认原包与 CI 复现包分别归档于 `pandora-os4-lkg-gen8` |
 | App 已有真机功能（历史） | 0.10.x 的 Root、采集、上传、同版本自定义 boot 安全拒收、查看草稿及本地安全删除当时已经确认 |
 | OTA 助手 0.14.1-dev 当前真机基础回归 | 工作台、记录、设置、Root 和 GitHub 连接已由用户在 pandora 实机确认；[详情](pandora-ota-v2-phase4-real-device-smoke-2026-11-23.md)。过去 0.13.0 的权限及 Gen4 读取记录见[历史验收](pandora-ota-real-device-verification-2026-11-02.md)；真正下次 ABI 阻断补采仍待验证 |
 | D02 软件修订实际 OTA | 2026-11-15 实机重启成功、Slot A / 6.12.69 自定义内核 / Root 保留；0.13.3 实际上传，GitHub Run #43687115408 返回 REVIEW_REQUIRED；没有触碰固定内核基线 |

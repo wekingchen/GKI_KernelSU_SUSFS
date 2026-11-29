@@ -15,7 +15,7 @@
 1. **手机正常 OTA、取得 Root 并采集原始包。** 助手将原始采集包交给固定的 stock-input 接收流程，保持原始 `init_boot.img` 离线备份；不在这一步修改内核。
 2. **自动编出隔离的 GKI 基线并运行 OEM ABI/KMI 检查。** 静态检查若是 `BLOCKED`，不生成可临时启动的 boot。
 3. **可诊断的阻断才创建手机补采任务。** 如果只是 stock 输入不完整、来源不可信或者静态审计自身出错，会停在服务端排查，不让手机重复采集无关信息。
-4. **手机工作台出现「查看补采建议」时再操作。** 从同一 Run 获取不可执行的只读任务；采集到 Binder 运行模式、已加载模块与 GNU Note 指纹，用户预览并确认后，上传单独的 GitHub Draft。没有入口即无须补采。
+4. **手机工作台出现「开始只读补采」时再操作。** 从同一 Run 获取不可执行的只读任务；采集到 Binder 运行模式、已加载模块与 GNU Note 指纹，用户预览并确认后，上传单独的 GitHub Draft。如果工作台显示需仓库端处理，请从卡片打开该次诊断。
 5. **安全审核与处理建议。** `pandora-os4-ota-diagnostic-intake.yml` 核对 Run、源码 SHA、stock Build、原始 ZIP SHA、附件 ID 与字节 SHA，返回 `REVIEW_REQUIRED`，并另存 `diagnostic-recovery-plan.json` 和中文说明。根据实际错误提示“补齐 vendor_boot 模块图”“区分 vendor/system CRC”“复核 Binder 与 Rust ABI”等，不会直接写补丁、触发编译或发布可刷包。
 6. **开发者真正解决问题后，重新产生新的候选。** 如果只是采集器漏掉了早期模块，应修正来源/解析并使用新的完整输入重跑门禁；如果是内核 ABI 不兼容，应在 pandora 隔离代码中改正后，重新编出绑定同 OTA 的 Image、Module.symvers 并重新进行 OEM 静态校验。**不允许只对同一未修改候选重复运行一次，就声称问题已经解决。**
 7. **新候选全部静态通过后仍需真机操作。** 用户电脑执行临时 `fastboot boot`、检查 Root/SUSFS/NoMount、BBG LSM、Re-Kernel、DroidSpaces、zram/zsmalloc 来源；持久化验证后，由用户明确确认是否晋升新版 LKG。
