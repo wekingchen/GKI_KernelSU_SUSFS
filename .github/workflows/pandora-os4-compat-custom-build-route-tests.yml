@@ -43,6 +43,8 @@ on:
       - "scripts/xiaomi-os4/test_ota_development_switch.py"
       - "scripts/xiaomi-os4/test_pandora_rust_binder_eexist_shim.py"
       - "scripts/xiaomi-os4/test_lkg_promotion_routes.py"
+      - "scripts/xiaomi-os4/ota408_promotion_proof.py"
+      - "scripts/xiaomi-os4/test_ota408_promotion_proof.py"
 
 permissions:
   contents: read
@@ -94,7 +96,7 @@ jobs:
           ruby -ryaml -e 'YAML.parse_file(ARGV.fetch(0))' \
             .github/workflows/xiaomi-sm8850-os4-promote-lkg.yml
 
-      - name: "OS4.0.6 兼容路由、来源锁与 EEXIST 准备器测试"
+      - name: "已验证 OTA 兼容路由、来源锁与 EEXIST 准备器测试"
         shell: bash
         run: |
           set -euo pipefail
@@ -107,6 +109,7 @@ jobs:
           python3 scripts/xiaomi-os4/test_runtime_selected_oem_gate.py -v
           python3 scripts/xiaomi-os4/test_pandora_406_persistent_equivalent_boot.py -v
           python3 scripts/xiaomi-os4/test_lkg_promotion_routes.py -v
+          python3 scripts/xiaomi-os4/test_ota408_promotion_proof.py -v
           python3 scripts/xiaomi-os4/test_cross_ota_lkg.py -v
           python3 scripts/xiaomi-os4/test_lkg_dev_advance.py -v
           python3 scripts/xiaomi-os4/test_ota_lkg_recovery.py -v
@@ -148,7 +151,7 @@ jobs:
           [[ "$(sha256sum "$RUNNER_TEMP/README-RECOVERY.md" | cut -d' ' -f1)" == "$README_SHA" ]] || exit 1
           echo "DRAFT_RELEASE_ASSET_BINARY_BY_ID=PASS id=$ID"
 
-      - name: "验证 compatibility 开发基线保持非刷机，同时 Gen 6 解锁持久自定义机制"
+      - name: "核对同 OTA LKG 与持久安装门禁"
         shell: bash
         run: |
           set -euo pipefail

@@ -83,7 +83,7 @@ jobs:
 
   close-merged-branch-tail:
     needs: test
-    name: "精确清理已合并的 Pandora OTA V2 临时开发分支"
+    name: "精确清理已合并或明确退役的 Pandora 临时开发分支"
     if: github.repository == 'wekingchen/GKI_KernelSU_SUSFS' && github.ref == 'refs/heads/dev' && github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
@@ -128,3 +128,57 @@ jobs:
             cleaned=$((cleaned + 1))
           done
           echo "OTA V2 专属临时分支：候选 ${#candidates[@]} 个，已安全删除 $cleaned 个。" >> "$GITHUB_STEP_SUMMARY"
+
+  retire-os408-branches:
+    needs: test
+    name: "4.0.8 结项：仅删除已核验 PR 的指定临时分支"
+    if: github.repository == 'wekingchen/GKI_KernelSU_SUSFS' && github.ref == 'refs/heads/dev' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - name: "检查 Gen8 正式归档、PR 状态及精确 head 后清理"
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/pandora-os4-lkg-gen8" |
+            jq -e '.draft==false and (.assets|any(.name=="OS4.0.8.0.XBLCNXM-Gen8-ORIGINAL-USER-ATTESTED-AnyKernel3.zip" and .digest=="sha256:87fb098ff55232001c3f0f62c7ede21a91e89d3f7dc6d82b0b37fd61f1f59703"))' >/dev/null
+          open="$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" | jq -s 'add')"
+          cleaned=0
+          while IFS='|' read -r pr branch sha base merged; do
+            [[ "$sha" =~ ^[a-f0-9]{40}$ && "$pr" =~ ^[0-9]+$ ]]
+            current="$(gh api --paginate "repos/$GITHUB_REPOSITORY/branches?per_page=100" | jq -s 'add')"
+            if ! jq -e --arg b "$branch" 'any(.[]; .name==$b)' <<<"$current" >/dev/null; then
+              echo "分支已不存在：$branch"; continue
+            fi
+            jq -e --arg b "$branch" --arg sha "$sha" 'any(.[]; .name==$b and .commit.sha==$sha and .protected==false)' <<<"$current" >/dev/null || {
+              echo "保留 head 已变化或受保护分支：$branch"; continue;
+            }
+            jq -e --arg b "$branch" 'all(.[]; .head.ref!=$b and .base.ref!=$b)' <<<"$open" >/dev/null || {
+              echo "保留仍关联开放 PR 的分支：$branch"; continue;
+            }
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" |
+              jq -e --arg b "$branch" --arg sha "$sha" --arg base "$base" --arg repo "$GITHUB_REPOSITORY" --argjson merged "$merged" '
+                .state=="closed" and .merged==$merged and .head.ref==$b and
+                .head.sha==$sha and .head.repo.full_name==$repo and .base.ref==$base
+              ' >/dev/null || { echo "保留 PR 身份变化分支：$branch"; continue; }
+            # Closed unmerged PRs 154/155 are specifically superseded by #157
+            # and have their successful source runs pinned in repository docs.
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$branch" >/dev/null
+            echo "已删除 $branch（PR #$pr，精确 head 匹配）"
+            cleaned=$((cleaned+1))
+          done <<'BRANCHES'
+          151|fix/ota-forward-build-software-revision|d5c07af7ed666e0a60cef0f68137a2c2f3d438cc|dev|true
+          152|fix/ota-diagnostic-zip-reader|b67bf1574e323c3a95ab73128d718097cbc4ce7c|dev|true
+          153|fix/ota-diagnostic-draft-review|bd9bbdd51cf4a65e92b3aa57fecb6ea5acc2ebcb|dev|true
+          155|audit/pandora-408-preboot-graph|ea63436ae035d8d3af30d318e4f4bf4b4d463f74|audit/pandora-408-stock-abi-delta|false
+          154|audit/pandora-408-stock-abi-delta|c5963067d64a12eca237fe9864f8e11e7ffabb12|dev|false
+          156|feat/pandora-408-verified-nonflash-baseline|d68e83b005090f78b22e7ab70d0a57b0afd8e0c9|dev|true
+          157|audit/pandora-408-run43-persistent-gates|c1de5a3486fa5a7832ba3fec1818c25d6a8956dc|dev|true
+          159|fix/pandora-408-gen8-custom-route|58b762e4648b28e1870d1dd7a8652d98f5a109af|dev|true
+          BRANCHES
+          echo "OS4.0.8 结项临时分支：已删除 $cleaned 个。" >> "$GITHUB_STEP_SUMMARY"

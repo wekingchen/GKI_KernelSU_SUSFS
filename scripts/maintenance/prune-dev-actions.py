@@ -34,6 +34,10 @@ OLD_SINGLE_USE = ("仓库维护 / ", "维护 / 清理", ".github/workflows/maint
 NON_DELETABLE_EVENTS = {"workflow_dispatch", "repository_dispatch", "workflow_run", "release"}
 RUN_ID_RE = re.compile(r"(?<!\d)\d{10,12}(?!\d)")
 MAX_DELETIONS = 650
+# Explicitly superseded failed host-only repack experiments. Keep the first
+# and two most recent failures plus all referenced source/evidence runs.
+OS408_REDUNDANT_FAILED_REPACK = frozenset({46156645596, 46156745742, 46156832181,
+    46156933095, 46157065037, 46157171747})
 
 
 def gh(path: str, method: str = "GET") -> dict:
@@ -101,7 +105,11 @@ def make_plan(runs: list[dict], pinned: set[int], current_id: int,
                 or r.get("event") in NON_DELETABLE_EVENTS):
             continue
         n = r.get("name", "")
-        if n in NOISY_CI_NAMES or n.startswith(OLD_SINGLE_USE):
+        exact_retired_failure = (rid in OS408_REDUNDANT_FAILED_REPACK
+            and n == "小米17 Pro OS4 / 4.0.8 EEXIST 临时启动包（仅 fastboot boot）"
+            and r.get("head_branch") == "audit/pandora-408-stock-abi-delta"
+            and r.get("event") == "pull_request" and r.get("conclusion") == "failure")
+        if n in NOISY_CI_NAMES or n.startswith(OLD_SINGLE_USE) or exact_retired_failure:
             deletable.append(rid)
             by_name[n] += 1
     if len(deletable) > MAX_DELETIONS:
