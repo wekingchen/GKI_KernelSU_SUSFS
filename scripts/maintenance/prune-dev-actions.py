@@ -85,6 +85,8 @@ def referenced_run_ids(repo: Path) -> set[int]:
         44888223032, 44925895903, 41280701707,
         45196414652,  # Successful OTA V2 branch/CI cleanup transaction (34 removed).
         46230886734, 46230317578, 46231518510, 46231114349, 46231114329,
+        46231730119,  # Gen 8 cleanup receipt.
+        46260775992, 46260776105,  # OTA 0.16.3 signed APK and emulator report for PR #163.
     })
     return refs
 
