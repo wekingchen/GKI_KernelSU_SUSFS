@@ -1,0 +1,71 @@
+name: "小米17 Pro OS4 / 4.0.8 #43 运行时 ABI 与持久封装复核（只读）"
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - ".github/workflows/pandora-os4-408-run43-persistent-gates.yml"
+      - "scripts/xiaomi-os4/audit-pandora-408-run43-repack.py"
+      - "scripts/xiaomi-os4/check-ota-oem-abi.py"
+      - ".github/config/ota-verified/OS4.0.8.0.XBLCNXM/runtime-module-selection.json"
+      - ".github/config/ota-verified/OS4.0.8.0.XBLCNXM/run43-runtime-observations.txt"
+permissions:
+  contents: read
+  actions: read
+jobs:
+  review:
+    if: github.repository == 'wekingchen/GKI_KernelSU_SUSFS' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 下载并锁定已测试 #43 与同版原厂输入
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/run43"
+          mkdir -p "$D/feature" "$D/stock" "$D/gki" "$D/report"
+          gh run download 46160899301 --repo "$GITHUB_REPOSITORY" --name 'pandora-OTA-COMPAT-NONFLASH-OS4.0.8.0.XBLCNXM-run-46160899301' --dir "$D/feature"
+          (cd "$D/feature"; sha256sum -c SHA256SUMS.txt)
+          echo '8d0cf369e202255b36955b00762ed9dc286089eca40acf1116b821f7279115a5  '"$D/feature/Image" | sha256sum -c -
+          echo 'e1058b486b6ecc26b0f7a0df49845868843fd63941153726a9d2d2f7d4650b2e  '"$D/feature/Module.symvers" | sha256sum -c -
+          echo '05d143ebf7808ba24accdbc2a16e52756dedc1c13673d0b5d610260326e901b5  '"$D/feature/pandora-OS4.0.8.0.XBLCNXM-CUSTOM-run-46160899301-UNVERIFIED-FASTBOOT-BOOT-ONLY.img" | sha256sum -c -
+          echo '85cd7571e1d490e0019e849e94ac9eb989a63e30ba90ca6a51b3f9503c0a0212  '"$D/feature/build-metadata.txt" | sha256sum -c -
+          echo 'b3b1e7e7931fa3e02c05c4cf5713a10b9e64cb1029ce941d79a886fefd156088  '"$D/feature/ota-custom-abi-report.json" | sha256sum -c -
+          echo '15bc3d7aceac99b4031228cbe5b4576a57a2ecd2b259ade4e0dffc5efe638a10  .github/config/ota-verified/OS4.0.8.0.XBLCNXM/run43-runtime-observations.txt' | sha256sum -c -
+          STOCK="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/pandora-os4-stock-input")"
+          jq -e '[.assets[]|select(.name|endswith("xm.zip"))] | length==1 and .[0].id==804619319 and .[0].digest=="sha256:957ea67209374ce18465859bd5088bcb382b7518fd809cb30cfdfb3b636541a9"' <<<"$STOCK" >/dev/null
+          gh release download pandora-os4-stock-input --repo "$GITHUB_REPOSITORY" --pattern 'pandora-stock-OS4.0.8.0.XBLCNXM-_a-xm.zip' --dir "$D/stock"
+          gh release download pandora-os4-ota-candidate-OS4.0.8.0.XBLCNXM --repo "$GITHUB_REPOSITORY" --pattern stock-report.json --pattern gki-candidate.json --pattern build-metadata.txt --dir "$D/gki"
+          echo '957ea67209374ce18465859bd5088bcb382b7518fd809cb30cfdfb3b636541a9  '"$D/stock/pandora-stock-OS4.0.8.0.XBLCNXM-_a-xm.zip" | sha256sum -c -
+          echo "D=$D" >> "$GITHUB_ENV"
+      - name: 真实原厂模块全量 CRC 与真机选择证据复核
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends zstd lz4 qemu-user
+          python3 scripts/xiaomi-os4/test_runtime_selected_oem_gate.py -v
+          python3 scripts/xiaomi-os4/check-ota-oem-abi.py --stock-zip "$D/stock/pandora-stock-OS4.0.8.0.XBLCNXM-_a-xm.zip" --stock-report "$D/gki/stock-report.json" --candidate-report "$D/gki/gki-candidate.json" --metadata "$D/gki/build-metadata.txt" --symvers "$D/feature/Module.symvers" --runtime-selection ".github/config/ota-verified/OS4.0.8.0.XBLCNXM/runtime-module-selection.json" --feature-image "$D/feature/Image" --feature-abi-report "$D/feature/ota-custom-abi-report.json" --feature-metadata "$D/feature/build-metadata.txt" --output "$D/report/runtime-selected-oem-gate.json"
+          jq -e '.formal_oem_gate=="PASS_RUNTIME_SELECTED_EXACT_OS408" and .gate=="CRC_VERMAGIC_AND_RUNTIME_SELECTION_MATCH_CANDIDATE" and .imports_checked==38531 and .inventory_imports_before_runtime_selection==39001 and .unresolved_kernel_imports==[] and .crc_mismatches==[] and .ambiguous_providers==[] and .failed_modules==[] and .eligible_for_persistent_kernel_payload==false and .flashable==false' "$D/report/runtime-selected-oem-gate.json" >/dev/null
+      - name: 固定 AnyKernel3 工具并模拟实际 repack（不写手机）
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --no-checkout --filter=blob:none https://github.com/osm0sis/AnyKernel3.git "$D/ak3"
+          git -C "$D/ak3" fetch --depth=1 origin dca9dc370838d919d56c1f59ec78b27a14a72c68
+          git -C "$D/ak3" checkout --detach dca9dc370838d919d56c1f59ec78b27a14a72c68
+          [[ "$(git -C "$D/ak3" rev-parse HEAD)" == dca9dc370838d919d56c1f59ec78b27a14a72c68 ]]
+          [[ "$(git hash-object "$D/ak3/tools/ak3-core.sh")" == c09ca7fe2d2b75387541bb5f4e45891a13c057c8 ]]
+          [[ "$(git hash-object "$D/ak3/tools/magiskboot")" == 56207debdf74b28059672c9ae39cc51897c7ca02 ]]
+          python3 scripts/xiaomi-os4/audit-pandora-408-run43-repack.py "$PWD" "$D/feature" "$D/stock/pandora-stock-OS4.0.8.0.XBLCNXM-_a-xm.zip" "$D/ak3" "$D/report"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pandora-408-run43-runtime-and-repack-review
+          path: |
+            ${{ runner.temp }}/run43/report/*.json
+          if-no-files-found: warn
+          retention-days: 30
