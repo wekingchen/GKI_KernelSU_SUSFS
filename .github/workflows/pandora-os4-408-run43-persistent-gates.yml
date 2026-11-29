@@ -1,10 +1,12 @@
-name: "小米17 Pro OS4 / 4.0.8 #43 运行时 ABI 与持久封装复核（只读）"
+name: "小米17 Pro OS4 / 4.0.8 #43 运行时 ABI 与持久封装复核与持久待测包"
 on:
   pull_request:
     branches: [dev]
     paths:
       - ".github/workflows/pandora-os4-408-run43-persistent-gates.yml"
       - "scripts/xiaomi-os4/audit-pandora-408-run43-repack.py"
+      - "scripts/xiaomi-os4/pandora-408-run43-anykernel.sh"
+      - "scripts/xiaomi-os4/package-pandora-408-run43-anykernel.sh"
       - "scripts/xiaomi-os4/check-ota-oem-abi.py"
       - ".github/config/ota-verified/OS4.0.8.0.XBLCNXM/runtime-module-selection.json"
       - ".github/config/ota-verified/OS4.0.8.0.XBLCNXM/run43-runtime-observations.txt"
@@ -61,6 +63,18 @@ jobs:
           [[ "$(git hash-object "$D/ak3/tools/ak3-core.sh")" == c09ca7fe2d2b75387541bb5f4e45891a13c057c8 ]]
           [[ "$(git hash-object "$D/ak3/tools/magiskboot")" == 56207debdf74b28059672c9ae39cc51897c7ca02 ]]
           python3 scripts/xiaomi-os4/audit-pandora-408-run43-repack.py "$PWD" "$D/feature" "$D/stock/pandora-stock-OS4.0.8.0.XBLCNXM-_a-xm.zip" "$D/ak3" "$D/report"
+      - name: 打包并实际执行安装脚本的主机只读模拟（仅持久待测）
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n scripts/xiaomi-os4/package-pandora-408-run43-anykernel.sh
+          bash scripts/xiaomi-os4/package-pandora-408-run43-anykernel.sh "$D" "$D/package"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: pandora-408-run43-PERSISTENT-TEST-AnyKernel3
+          path: ${{ runner.temp }}/run43/package/
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v6
         if: always()
         with:
