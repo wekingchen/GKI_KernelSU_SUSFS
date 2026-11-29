@@ -10,6 +10,10 @@ import argparse
 import json
 import re
 from pathlib import Path
+import importlib.util
+_spec408 = importlib.util.spec_from_file_location('ota408_proof', Path(__file__).with_name('ota408_promotion_proof.py'))
+_proof408 = importlib.util.module_from_spec(_spec408)
+_spec408.loader.exec_module(_proof408)
 
 REPO = "wekingchen/GKI_KernelSU_SUSFS"
 CUSTOM = ".github/workflows/xiaomi-sm8850-os4-custom.yml"
@@ -60,7 +64,7 @@ def route(source_id: str, run: dict | None, artifacts: dict | None,
         fail("missing source API response")
     expected = {
         "status": "completed", "conclusion": "success",
-        "event": "workflow_dispatch", "head_branch": "dev",
+        "event": "push" if _proof408.exact_source(run) else "workflow_dispatch", "head_branch": "dev",
         "path": CUSTOM,
     }
     for key, value in expected.items():
@@ -85,7 +89,8 @@ def route(source_id: str, run: dict | None, artifacts: dict | None,
         if not isinstance(name, str):
             continue
         if name.startswith("pandora-OTA-COMPAT-NONFLASH-"):
-            if persistent_compat_ok(source_id, name, persistent):
+            if (_proof408.exact_source(run) and _proof408.exact_artifact(asset)
+                    and _proof408.exact_proof(persistent)) or persistent_compat_ok(source_id, name, persistent):
                 candidates.append("ota-compat-persistent")
                 continue
             fail("compatibility candidate lacks exact two-reboot persistent proof")
@@ -118,6 +123,8 @@ def main():
     args = ap.parse_args()
     src = json.loads(args.run_json.read_text()) if args.run_json else None
     arts = json.loads(args.artifacts_json.read_text()) if args.artifacts_json else None
+    if args.source_run_id == str(_proof408.RUN):
+        args.persistent_candidate = args.pointer.parent / "ota-verified" / _proof408.BUILD / "persistent-candidate.json"
     persistent = (json.loads(args.persistent_candidate.read_text())
                   if args.persistent_candidate and args.persistent_candidate.exists() else None)
     try:

@@ -15,7 +15,7 @@ WORK="$RUNNER_TEMP/ota-lkg-$GITHUB_RUN_ID"
 SRC="$WORK/source"; BASE="$WORK/baseline"; OUT="$WORK/archive"; RES="$WORK/rebuilt"
 mkdir -p "$SRC" "$BASE" "$OUT" "$RES" "$WORK/stock" "$WORK/manager" "$WORK/ak3"
 RUN="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID")"
-jq -e '.status=="completed" and .conclusion=="success" and .event=="workflow_dispatch" and
+jq -e '.status=="completed" and .conclusion=="success" and (.event=="workflow_dispatch" or (.event=="push" and .id==46160899301 and .head_sha=="f546cea33fe21052d68ca4f53608616c189c0468")) and
   .head_branch=="dev" and .path==".github/workflows/xiaomi-sm8850-os4-custom.yml"' <<<"$RUN" >/dev/null
 SOURCE_SHA="$(jq -r .head_sha <<<"$RUN")"
 [[ "$SOURCE_SHA" =~ ^[a-f0-9]{40}$ ]] || exit 1
@@ -77,6 +77,15 @@ gh run download "$SOURCE_RUN_ID" --name "$ARTIFACT" --dir "$SRC"
 
 if [[ "$COMPAT_PERSISTENT" == 1 ]]; then
   BUILD="OS4.0.6.0.XBLCNXM"
+  EXPECT_RUNTIME="PASS_RUNTIME_SELECTED_EXACT_OS406"
+  EXPECT_REPACK="PASS_PERSISTENT_BOOT_EQUIVALENCE_EXACT_OS406_RUN37"
+  if [[ "$SOURCE_RUN_ID" == 46160899301 ]]; then
+    BUILD="OS4.0.8.0.XBLCNXM"
+    EXPECT_RUNTIME="PASS_RUNTIME_SELECTED_EXACT_OS408"
+    EXPECT_REPACK="PASS_PERSISTENT_BOOT_EQUIVALENCE_EXACT_OS408_RUN43"
+    jq -e '[.artifacts[] | select(.id==15270710215 and .expired==false and .digest=="sha256:7f2a576780005d34145149bb184c652d0f6aeb2cde6f17c32bb4dceb0104b333")] | length==1' <<<"$A" >/dev/null
+    (cd "$SRC"; sha256sum -c SHA256SUMS.txt)
+  fi
   EVIDENCE=".github/config/ota-verified/$BUILD"
   PERSIST="$EVIDENCE/persistent-candidate.json"
   RUNTIME="$EVIDENCE/runtime-selected-oem-gate.json"
@@ -86,15 +95,15 @@ if [[ "$COMPAT_PERSISTENT" == 1 ]]; then
     .feature_workflow_run_id==$run and
     .actual_persistent_install_verified==true and .lkg_promotion==true
   ' "$PERSIST" >/dev/null
-  jq -e --argjson run "$SOURCE_RUN_ID" '
-    .status=="PASS_RUNTIME_SELECTED_EXACT_OS406" and
+  jq -e --argjson run "$SOURCE_RUN_ID" --arg expected "$EXPECT_RUNTIME" '
+    .status==$expected and
     .feature_workflow_run_id==$run and
     .unresolved_kernel_imports==0 and .ambiguous_providers==0 and
     .crc_mismatches==0 and .failed_modules==0 and
     .actual_persistent_install_verified==true and .lkg_promotion==true
   ' "$RUNTIME" >/dev/null
-  jq -e --argjson run "$SOURCE_RUN_ID" '
-    .status=="PASS_PERSISTENT_BOOT_EQUIVALENCE_EXACT_OS406_RUN37" and
+  jq -e --argjson run "$SOURCE_RUN_ID" --arg expected "$EXPECT_REPACK" '
+    .status==$expected and
     .feature_workflow_run_id==$run and
     .actual_persistent_install_verified==true and .lkg_promotion==true
   ' "$PERSIST_BOOT" >/dev/null
@@ -105,6 +114,9 @@ if [[ "$COMPAT_PERSISTENT" == 1 ]]; then
   PKG_RUN="$(jq -r .package_run_id "$PERSIST")"
   PKG_ARTIFACT="$(jq -r .package_artifact_name "$PERSIST")"
   PKG_NAME="$(jq -r .package_name "$PERSIST")"
+  if [[ "$BUILD" == "OS4.0.8.0.XBLCNXM" ]]; then
+    gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PKG_RUN/artifacts?per_page=100" | jq -e '[.artifacts[] | select(.id==15297105301 and .name=="pandora-408-run43-PERSISTENT-TEST-AnyKernel3" and .expired==false and .digest=="sha256:2351bed6f4808a374fc43c110cc83d56e3c2c86b5808893d86087833125b8980")] | length==1' >/dev/null
+  fi
   mkdir -p "$WORK/persistent-package"
   gh run download "$PKG_RUN" --name "$PKG_ARTIFACT" --dir "$WORK/persistent-package"
   ORIG_AK3="$(find "$WORK/persistent-package" -type f -name "$PKG_NAME" -print -quit)"
@@ -220,14 +232,14 @@ REPACK_ARGS=(
 [[ "$COMPAT_PERSISTENT" == 1 || "$COMPAT_CUSTOM" == 1 ]] && REPACK_ARGS+=(--fastboot-boot-only-allow-growth)
 python3 scripts/xiaomi-os4/repack-fastboot-boot-v4-from-fixture.py "${REPACK_ARGS[@]}"
 
-if [[ "$COMPAT_PERSISTENT" == 1 ]]; then
+if [[ "$COMPAT_PERSISTENT" == 1 && "$BUILD" == "OS4.0.6.0.XBLCNXM" ]]; then
   PANDORA_RUN37_CI_REBUILT=1 \
   PANDORA_RUN37_CI_IMAGE_SHA256="$(sha256sum "$RES/Image" | cut -d' ' -f1)" \
     bash scripts/xiaomi-os4/package-pandora-406-run37-anykernel3.sh "$RES/Image" "$WORK/ak3"
   REBUILT_AK3="$(find "$WORK/ak3" -maxdepth 1 -name '*-REBUILT-CI-ONLY-AnyKernel3.zip' -type f -print -quit)"
 else
   AK3_MODE="ota-custom"
-  [[ "$COMPAT_CUSTOM" == 1 ]] && AK3_MODE="ota-compat-custom"
+  [[ "$COMPAT_CUSTOM" == 1 || "$COMPAT_PERSISTENT" == 1 ]] && AK3_MODE="ota-compat-custom"
   XIAOMI_AK3_MODE="$AK3_MODE" XIAOMI_AK3_BUILD="$BUILD" XIAOMI_AK3_RELEASE="$REL" \
   XIAOMI_AK3_OTA_BASELINE_RECORD="$BASELINE_RECORD" \
   XIAOMI_AK3_OTA_FIXTURE="$FIXTURE" \

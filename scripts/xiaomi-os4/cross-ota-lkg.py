@@ -11,6 +11,10 @@ import json
 import re
 import sys
 from pathlib import Path
+import importlib.util
+_spec408 = importlib.util.spec_from_file_location('ota408_proof', Path(__file__).with_name('ota408_promotion_proof.py'))
+_proof408 = importlib.util.module_from_spec(_spec408)
+_spec408.loader.exec_module(_proof408)
 
 SHA = re.compile(r"[a-f0-9]{64}\Z")
 GIT = re.compile(r"[a-f0-9]{40}\Z")
@@ -171,7 +175,19 @@ def identify(folder, run_id, source_sha):
                      and persistent.get("feature_workflow_run_id") == int(run_id)
                      and persistent.get("feature_image_sha256") == sha(folder / "Image"),
                      "persistent candidate lacks exact two-reboot proof")
-            required(runtime.get("status") == "PASS_RUNTIME_SELECTED_EXACT_OS406"
+            if build == _proof408.BUILD:
+                required(_proof408.exact_proof(persistent) and int(run_id) == _proof408.RUN
+                         and source_sha == _proof408.HEAD and sha(folder / "Image") == _proof408.IMAGE
+                         and sha(folder / "Module.symvers") == _proof408.SYMVERS
+                         and rec.get("stock_input_sha256") == _proof408.STOCK,
+                         "OS408 exact source/persistence proof drift")
+                required(runtime.get("stock_build") == build and runtime.get("stock_input_sha256") == _proof408.STOCK
+                         and runtime.get("feature_module_symvers_sha256") == _proof408.SYMVERS
+                         and persistent_boot.get("stock_build") == build and persistent_boot.get("stock_input_sha256") == _proof408.STOCK
+                         and persistent_boot.get("anykernel3", {}).get("repacked_boot_sha256") == _proof408.INSTALLED_BOOT
+                         and persistent_boot.get("tested_fastboot_boot_sha256") == _proof408.BOOT,
+                         "OS408 runtime/repack identity mismatch")
+            required(runtime.get("status") == (_proof408.RUNTIME_GATE if build == _proof408.BUILD else "PASS_RUNTIME_SELECTED_EXACT_OS406")
                      and runtime.get("feature_workflow_run_id") == int(run_id)
                      and runtime.get("feature_image_sha256") == sha(folder / "Image")
                      and runtime.get("unresolved_kernel_imports") == 0
@@ -181,7 +197,7 @@ def identify(folder, run_id, source_sha):
                      and runtime.get("actual_persistent_install_verified") is True
                      and runtime.get("lkg_promotion") is True,
                      "runtime-selected OEM gate is not persistent-LKG ready")
-            required(persistent_boot.get("status") == "PASS_PERSISTENT_BOOT_EQUIVALENCE_EXACT_OS406_RUN37"
+            required(persistent_boot.get("status") == (_proof408.EQUIVALENCE_GATE if build == _proof408.BUILD else "PASS_PERSISTENT_BOOT_EQUIVALENCE_EXACT_OS406_RUN37")
                      and persistent_boot.get("feature_workflow_run_id") == int(run_id)
                      and persistent_boot.get("feature_image_sha256") == sha(folder / "Image")
                      and persistent_boot.get("actual_persistent_install_verified") is True
@@ -264,14 +280,16 @@ def identify(folder, run_id, source_sha):
     image = (folder / "Image").read_bytes()
     required(release.encode() in image, "compiled Image release marker absent")
     boots = list(folder.glob("*-UNVERIFIED-FASTBOOT-BOOT-ONLY.img"))
-    zips = (list(folder.glob("*-PERSISTENT-CANDIDATE-AnyKernel3.zip"))
+    zips = (list(folder.glob(_proof408.PACKAGE_NAME if build == _proof408.BUILD else "*-PERSISTENT-CANDIDATE-AnyKernel3.zip"))
             if compat and not compat_custom else list(folder.glob("*-UNVERIFIED-AnyKernel3.zip")))
     required(len(boots) == len(zips) == 1, "must have exactly one boot and one AnyKernel3")
     boot, zipfile = boots[0], zips[0]
     if compat and not compat_custom:
         required(f"pandora-{build}-CUSTOM-run-{run_id}-" in boot.name
-                 and zipfile.name == "Xiaomi17Pro-pandora-OS4.0.6.0-run37-PERSISTENT-CANDIDATE-AnyKernel3.zip",
+                 and zipfile.name == (_proof408.PACKAGE_NAME if build == _proof408.BUILD else "Xiaomi17Pro-pandora-OS4.0.6.0-run37-PERSISTENT-CANDIDATE-AnyKernel3.zip"),
                  "wrong persistent compatibility package identity")
+        if build == _proof408.BUILD:
+            required(sha(boot) == _proof408.BOOT, "OS408 tested boot hash drift")
         required(sha(zipfile) == persistent.get("package_sha256"),
                  "persistent AnyKernel3 hash differs from two-reboot evidence")
     elif compat_custom:
