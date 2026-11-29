@@ -51,7 +51,8 @@ public final class BackupActivity extends Activity {
         getWindow().setNavigationBarColor(BG);
         getWindow().getDecorView().setSystemUiVisibility(
                 View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
-        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
         LinearLayout shell = column();
         shell.setBackgroundColor(BG);
@@ -190,6 +191,7 @@ public final class BackupActivity extends Activity {
         slots.setText("当前运行槽 " + checked.running + "\n" + source
                 + "\n\n更新目标槽 " + checked.target + (checked.verified ? "" : "（根据运行槽推断）")
                 + "\n" + build + (checked.verified ? "" : "\n\n请再核对更新器确实已经显示「立即重启」。"));
+        setStatus("", false);
         showStep(Step.REVIEW);
     }
 
