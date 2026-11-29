@@ -3,6 +3,7 @@ package com.wekingchen.pandoraota;
 import android.app.Activity;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.EditText;
@@ -192,13 +193,16 @@ public class CompanionEmulatorTest {
                 try {
                     assertFalse(RootCollector.isPandora());
                     Button next = field(activity, "mainAction", Button.class);
-                    Button root = field(activity, "rootButton", Button.class);
+                    LinearLayout root = field(activity, "rootRow", LinearLayout.class);
                     Button delete = field(activity, "deleteButton", Button.class);
                     assertEquals(android.view.View.GONE, next.getVisibility());
                     // Root diagnosis must be clickable even when capture is locked on non-pandora.
                     assertTrue(root.isEnabled());
-                    TextView rootState = field(activity, "rootStatus", TextView.class);
-                    assertTrue(rootState.getText().toString().contains("尚未检测"));
+                    assertTrue(root.hasOnClickListeners());
+                    assertEquals(2, root.getChildCount());
+                    assertTrue(root.getMinimumHeight() >= OtaUi.dp(activity, 64));
+                    TextView rootState = field(activity, "rootSummary", TextView.class);
+                    assertEquals("检查 Root 授权\n尚未检查", rootState.getText().toString());
                     assertFalse(delete.isEnabled());
                     assertTrue(field(activity, "tokenState", TextView.class).getText().length() > 0);
                 } catch (Exception e) {
@@ -241,6 +245,29 @@ public class CompanionEmulatorTest {
                 } catch (Exception e) {
                     throw new AssertionError(e);
                 }
+            });
+        }
+    }
+
+    @Test
+    public void sharedActionsExpandWithLargeText() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            scenario.onActivity(activity -> {
+                android.content.res.Configuration config =
+                        new android.content.res.Configuration(activity.getResources().getConfiguration());
+                config.fontScale = 2f;
+                Context largeText = activity.createConfigurationContext(config);
+                Button primary = OtaUi.button(largeText, "核对并提交测试结果", true);
+                Button secondary = OtaUi.button(largeText, "返回", false);
+                int unspecified = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
+                primary.measure(View.MeasureSpec.makeMeasureSpec(OtaUi.dp(largeText, 180),
+                        View.MeasureSpec.EXACTLY), unspecified);
+                secondary.measure(unspecified, unspecified);
+                assertTrue(primary.getMeasuredHeight() > OtaUi.dp(largeText, 56));
+                assertTrue(secondary.getMeasuredHeight() >= OtaUi.dp(largeText, 48));
+                assertTrue(secondary.getMeasuredWidth() >= OtaUi.dp(largeText, 48));
+                assertTrue(primary.getBackground() instanceof android.graphics.drawable.RippleDrawable);
+                assertTrue(secondary.getBackground() instanceof android.graphics.drawable.RippleDrawable);
             });
         }
     }

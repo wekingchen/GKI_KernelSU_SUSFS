@@ -47,20 +47,20 @@ public final class DiagnosisActivity extends Activity {
         LinearLayout shell=column();shell.setBackgroundColor(BG);setContentView(shell);
         if(Build.VERSION.SDK_INT>=35)getWindow().getDecorView().setOnApplyWindowInsetsListener((view,insets)->{
             android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());
-            shell.setPadding(0,bars.top,0,bars.bottom);
+            shell.setPadding(bars.left,bars.top,bars.right,bars.bottom);
             return insets;
         });
         LinearLayout top=new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);top.setPadding(dp(12),dp(8),dp(18),dp(8));
-        shell.addView(top,new LinearLayout.LayoutParams(-1,dp(60)));
+        shell.addView(top,new LinearLayout.LayoutParams(-1,-2));
         Button back=button("返回",false);back.setContentDescription("返回工作台");
-        top.addView(back,new LinearLayout.LayoutParams(dp(72),dp(42)));
+        top.addView(back,new LinearLayout.LayoutParams(-2,-2));
         back.setOnClickListener(v->finish());
         top.addView(text("兼容性补采",20,INK,true),new LinearLayout.LayoutParams(0,-2,1));
 
         ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);
         shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout body=column();body.setPadding(dp(18),dp(8),dp(18),dp(30));scroll.addView(body);
+        LinearLayout body=column();body.setPadding(dp(OtaUi.PAGE_INSET),dp(8),dp(OtaUi.PAGE_INSET),dp(30));scroll.addView(body);
         body.addView(text("仅在 OTA ABI 检查被阻断时使用 · 不刷机、不改系统",12,MUTED,false));
         operationStatus = text("", 13, MUTED, false);
         operationStatus.setVisibility(View.GONE);
@@ -485,7 +485,7 @@ public final class DiagnosisActivity extends Activity {
     private LinearLayout column(){LinearLayout c=new LinearLayout(this);c.setOrientation(LinearLayout.VERTICAL);return c;}
     private LinearLayout card(LinearLayout parent,String title,String sub){
         LinearLayout card=column();card.setPadding(dp(18),dp(17),dp(18),dp(18));
-        card.setBackground(round(WHITE,22));card.setElevation(dp(1));
+        card.setBackground(round(WHITE,OtaUi.CARD_RADIUS));card.setElevation(dp(1));
         parent.addView(card,space(16));card.addView(text(title,17,INK,true));
         card.addView(text(sub,11,MUTED,false),space(5));return card;
     }
@@ -494,11 +494,10 @@ public final class DiagnosisActivity extends Activity {
         t.setTextSize(size);t.setLineSpacing(dp(3),1);
         if(strong)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;
     }
-    private Button button(String title,boolean primary){
-        Button b=new Button(this);b.setText(title);b.setTextSize(13);b.setAllCaps(false);
-        b.setMinHeight(dp(46));b.setMinimumHeight(dp(46));b.setTextColor(primary?WHITE:BLUE);
-        b.setBackground(round(primary?BLUE:Color.rgb(233,241,255),14));return b;
+    private Button button(String title, boolean primary) {
+        return OtaUi.button(this, title, primary);
     }
+
     private GradientDrawable round(int color,int radius){
         GradientDrawable g=new GradientDrawable();g.setColor(color);g.setCornerRadius(dp(radius));return g;
     }

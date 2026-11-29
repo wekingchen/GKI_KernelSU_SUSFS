@@ -1,8 +1,14 @@
 # Pandora OTA 助手：当前使用说明
 
-当前开发版本 **0.16.2-dev**（versionCode 39）。仓库默认分支 dev，设备 Xiaomi 17 Pro / pandora。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
+当前开发版本 **0.16.3-dev**（versionCode 40）。仓库默认分支 dev，设备 Xiaomi 17 Pro / pandora。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
 
 App 的范围：重启前目标槽四镜像本地只读备份、重启后的常规 OTA 只读采集、GitHub 上传与接收跟踪、在手机填写原真机反馈工作流，以及仅在 ABI 阻断时按需执行的引导式只读诊断补采。电脑负责 fastboot boot；App 不执行 fastboot/flash、重启、切 slot 或分区写入，也不会自动晋升 LKG。
+
+## 界面规格
+
+- 主按钮最小高 56 dp，次按钮与文字操作的触控区域至少 48 × 48 dp。按钮圆角 16 dp，使用一致的按压反馈，并随系统字号增高。
+- 设置和记录行最小高 64 dp。设置行标题 15 sp、副标题 13 sp。箭头用于打开详情，原地检查用动作名与当前状态。卡片圆角 24 dp，主要页面左右边距 18 dp。
+- 底栏保留工作台、记录、设置。内容独立滚动，滚到底可以看到并点击最后一项。
 
 ## 当前能力
 

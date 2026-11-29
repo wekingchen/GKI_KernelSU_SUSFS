@@ -8,7 +8,6 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.view.MotionEvent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -47,14 +46,15 @@ public final class MainActivity extends Activity {
     private SecretStore store;
     private EditText repoField, tokenField;
     private CheckBox bootOption;
-    private Button saveButton, clearButton, rootButton;
+    private Button saveButton, clearButton;
+    private LinearLayout rootRow, verifyRow;
     private Button deleteButton, openReleaseButton, chooseArchiveButton, retryNoticeButton, checkIntakeButton;
     private TextView tokenState, repoState, uploadStage, uploadNumbers, uploadSpeed;
-    private TextView percent, receiptState, message, rootStatus;
+    private TextView percent, receiptState, message, rootStatus, rootSummary;
     private ProgressBar uploadBar, taskSpinner;
     private ScrollView workScroll, recordsScroll, settingsScroll;
     private LinearLayout archiveListing, statusBanner, appBar, recordCard, recordActionRow, helpRow;
-    private TextView deviceStatus, rootPill, recordFileState, localCount, capturePolicySub;
+    private TextView deviceStatus, recordFileState, localCount;
     private final LinearLayout[] navItems = new LinearLayout[3];
     private final ImageView[] navIcons = new ImageView[3];
     private final TextView[] navLabels = new TextView[3];
@@ -107,7 +107,7 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 35) {
             getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-                shell.setPadding(0, bars.top, 0, bars.bottom);
+                shell.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                 return insets;
             });
         }
@@ -159,32 +159,11 @@ public final class MainActivity extends Activity {
         deviceStatus = text("正在读取设备…", 12, MUTED, false);
         work.addView(deviceStatus, blockParams(dp(7)));
 
-        LinearLayout rootRow = new LinearLayout(this);
-        rootRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        rootPill = text("Root 未检查", 11, MUTED, true);
-        rootPill.setPadding(dp(11), dp(6), dp(11), dp(6));
-        rootPill.setBackground(round(FIELD, dp(18)));
-        rootRow.addView(rootPill);
-        rootButton = button("检查", false);
-        rootButton.setMinHeight(0);
-        rootButton.setMinimumHeight(0);
-        rootButton.setPadding(dp(12), 0, dp(12), 0);
-        LinearLayout.LayoutParams rootActionParams = new LinearLayout.LayoutParams(-2, dp(34));
-        rootActionParams.leftMargin = dp(8);
-        rootRow.addView(rootButton, rootActionParams);
-
-        rootStatus = text("尚未检测 Root；如不弹窗，请在 Root 管理器手动授权。",
-                11, MUTED, false);
-        rootStatus.setTextIsSelectable(true);
-        rootStatus.setVisibility(View.GONE);
-
         bootOption = new CheckBox(this);
         bootOption.setChecked(true);
         bootOption.setEnabled(false);
         bootOption.setVisibility(View.GONE);
 
-
-        rootButton.setOnClickListener(v -> checkRootInSettings());
 
         LinearLayout stageCard = surfaceCard(work, dp(13), dp(20));
         stageCard.addView(iconBox(R.drawable.ic_shield_simple, dp(43), dp(10)));
@@ -219,10 +198,9 @@ public final class MainActivity extends Activity {
         stageCheckedAt = text("", 11, MUTED, false);
         stageCard.addView(stageCheckedAt, blockParams(dp(7)));
         mainAction = button("", true);
-        mainAction.setBackground(primaryGradientBackground());
         stageCard.addView(mainAction, blockParams(dp(12)));
         stageDetails = text("查看核验详情  ›", 12, TEAL, true);
-        stageDetails.setPadding(dp(6), dp(8), dp(6), dp(8));
+        OtaUi.textAction(stageDetails, TEAL);
         stageDetails.setOnClickListener(v -> showOtaDetails());
         stageCard.addView(stageDetails, blockParams(dp(8)));
         stageRefresh = button("重新核验状态", false);
@@ -238,7 +216,7 @@ public final class MainActivity extends Activity {
         records.addView(pageHeading("更新记录", "按系统版本查看备份、采集文件和回执"));
 
         recordCard = vertical();
-        recordCard.setBackground(round(WHITE, dp(28)));
+        recordCard.setBackground(round(WHITE, dp(OtaUi.CARD_RADIUS)));
         recordCard.setPadding(dp(20), dp(20), dp(20), dp(21));
         recordCard.setElevation(dp(1));
         records.addView(recordCard, blockParams(dp(18)));
@@ -290,7 +268,7 @@ public final class MainActivity extends Activity {
         });
         recordCard.addView(recordUploadButton, blockParams(dp(8)));
         TextView closeRecord = text("收起采集详情", 12, TEAL, true);
-        closeRecord.setPadding(dp(6), dp(12), dp(6), dp(8));
+        OtaUi.textAction(closeRecord, TEAL);
         closeRecord.setOnClickListener(v -> {
             recordsExpanded = false;
             refresh();
@@ -304,10 +282,10 @@ public final class MainActivity extends Activity {
         openReleaseButton = actionTile("打开 GitHub 附件", R.drawable.ic_external_simple);
         retryNoticeButton = actionTile("重新通知", R.drawable.ic_refresh_simple);
         deleteButton = actionTile("删除本地副本", R.drawable.ic_delete_simple);
-        LinearLayout.LayoutParams tile = new LinearLayout.LayoutParams(0, dp(86), 1);
-        LinearLayout.LayoutParams tileMiddle = new LinearLayout.LayoutParams(0, dp(86), 1);
+        LinearLayout.LayoutParams tile = new LinearLayout.LayoutParams(0, -2, 1);
+        LinearLayout.LayoutParams tileMiddle = new LinearLayout.LayoutParams(0, -2, 1);
         tileMiddle.leftMargin = dp(8);
-        LinearLayout.LayoutParams tileLast = new LinearLayout.LayoutParams(0, dp(86), 1);
+        LinearLayout.LayoutParams tileLast = new LinearLayout.LayoutParams(0, -2, 1);
         tileLast.leftMargin = dp(8);
         recordActionRow.addView(openReleaseButton, tile);
         recordActionRow.addView(retryNoticeButton, tileMiddle);
@@ -334,24 +312,19 @@ public final class MainActivity extends Activity {
         settings.addView(pageHeading("设置", "连接、采集与安全"));
 
         LinearLayout connectionCard = vertical();
-        connectionCard.setBackground(round(WHITE, dp(24)));
+        connectionCard.setBackground(round(WHITE, dp(OtaUi.CARD_RADIUS)));
         connectionCard.setPadding(dp(8), dp(7), dp(8), dp(7));
         connectionCard.setElevation(dp(1));
         settings.addView(connectionCard, blockParams(dp(18)));
 
-        LinearLayout repoRow = settingRow(R.drawable.ic_repo, "GitHub 仓库");
+        LinearLayout repoRow = settingRow(R.drawable.ic_repo, true);
         repoState = (TextView) repoRow.getChildAt(1);
         connectionCard.addView(repoRow);
         repoRow.setOnClickListener(v -> showRepoEditor());
 
-        View settingsDivider = new View(this);
-        settingsDivider.setBackgroundColor(BORDER);
-        LinearLayout.LayoutParams settingsDividerParams = new LinearLayout.LayoutParams(-1, dp(1));
-        settingsDividerParams.leftMargin = dp(66);
-        settingsDividerParams.rightMargin = dp(12);
-        connectionCard.addView(settingsDivider, settingsDividerParams);
+        addSettingDivider(connectionCard);
 
-        LinearLayout tokenRow = settingRow(R.drawable.ic_key_simple, "访问令牌");
+        LinearLayout tokenRow = settingRow(R.drawable.ic_key_simple, true);
         tokenState = (TextView) tokenRow.getChildAt(1);
         connectionCard.addView(tokenRow);
         tokenRow.setOnClickListener(v -> showTokenEditor());
@@ -360,31 +333,33 @@ public final class MainActivity extends Activity {
         settings.addView(strategyTitle, blockParams(dp(24)));
 
         LinearLayout strategyCard = vertical();
-        strategyCard.setBackground(round(WHITE, dp(22)));
-        strategyCard.setPadding(dp(8), dp(6), dp(8), dp(6));
+        strategyCard.setBackground(round(WHITE, dp(OtaUi.CARD_RADIUS)));
+        strategyCard.setPadding(dp(8), dp(7), dp(8), dp(7));
         strategyCard.setElevation(dp(1));
         settings.addView(strategyCard, blockParams(dp(9)));
 
-        LinearLayout capturePolicyRow = settingRow(R.drawable.ic_file_zip, "采集设置");
-        capturePolicySub = (TextView) capturePolicyRow.getChildAt(1);
-        renderSettingRow(capturePolicySub, "采集设置", "活动 slot … · 只读完整采集");
-        strategyCard.addView(capturePolicyRow);
-        strategyCard.addView(rootRow, blockParams(dp(8)));
-        strategyCard.addView(rootStatus, blockParams(dp(7)));
+        rootRow = settingRow(R.drawable.ic_key_simple, false);
+        rootSummary = (TextView) rootRow.getChildAt(1);
+        rootSummary.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        renderSettingRow(rootSummary, "检查 Root 授权", "尚未检查");
+        rootRow.setOnClickListener(v -> checkRootInSettings());
+        strategyCard.addView(rootRow);
 
-        View strategyDivider = new View(this);
-        strategyDivider.setBackgroundColor(BORDER);
-        LinearLayout.LayoutParams strategyDividerParams = new LinearLayout.LayoutParams(-1, dp(1));
-        strategyDividerParams.leftMargin = dp(66);
-        strategyDividerParams.rightMargin = dp(12);
-        strategyCard.addView(strategyDivider, strategyDividerParams);
+        rootStatus = text("", 13, WARNING, false);
+        rootStatus.setPadding(dp(62), 0, dp(12), dp(10));
+        rootStatus.setTextIsSelectable(true);
+        rootStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        rootStatus.setVisibility(View.GONE);
+        strategyCard.addView(rootStatus);
+        addSettingDivider(strategyCard);
 
-        LinearLayout uploadPolicyRow = settingRow(R.drawable.ic_external_simple, "上传设置");
+        LinearLayout uploadPolicyRow = settingRow(R.drawable.ic_external_simple, true);
         TextView uploadPolicySub = (TextView) uploadPolicyRow.getChildAt(1);
         renderSettingRow(uploadPolicySub, "上传设置", "GitHub Draft · 前台上传 · 自动跟踪接收");
         strategyCard.addView(uploadPolicyRow);
-        LinearLayout verifyRow = settingRow(R.drawable.ic_repo, "验证 GitHub 连接");
-        renderSettingRow((TextView) verifyRow.getChildAt(1), "验证 GitHub 连接", "实时验证仓库、草稿写权限和工作流通知权限");
+        addSettingDivider(strategyCard);
+        verifyRow = settingRow(R.drawable.ic_repo, false);
+        renderSettingRow((TextView) verifyRow.getChildAt(1), "验证 GitHub 连接", "检查仓库与上传权限");
         strategyCard.addView(verifyRow);
         verifyRow.setOnClickListener(v -> verifyGitHubConnection());
         uploadPolicyRow.setOnClickListener(v -> new AlertDialog.Builder(this)
@@ -397,25 +372,20 @@ public final class MainActivity extends Activity {
         settings.addView(aboutTitle, blockParams(dp(28)));
 
         LinearLayout aboutCard = vertical();
-        aboutCard.setBackground(round(WHITE, dp(24)));
+        aboutCard.setBackground(round(WHITE, dp(OtaUi.CARD_RADIUS)));
         aboutCard.setPadding(dp(8), dp(7), dp(8), dp(7));
         aboutCard.setElevation(dp(1));
         settings.addView(aboutCard, blockParams(dp(10)));
 
-        helpRow = settingRow(R.drawable.ic_guide_simple, "使用指南");
+        helpRow = settingRow(R.drawable.ic_guide_simple, true);
         TextView helpSub = (TextView) helpRow.getChildAt(1);
-        renderSettingRow(helpSub, "使用指南", "重启前备份 → 采集 → 兼容性检查 → 真机验证");
+        renderSettingRow(helpSub, "使用指南", "从重启前备份到真机验证");
         aboutCard.addView(helpRow);
         helpRow.setOnClickListener(v -> showHelpGuide());
 
-        View helpDivider = new View(this);
-        helpDivider.setBackgroundColor(BORDER);
-        LinearLayout.LayoutParams helpDividerParams = new LinearLayout.LayoutParams(-1, dp(1));
-        helpDividerParams.leftMargin = dp(66);
-        helpDividerParams.rightMargin = dp(12);
-        aboutCard.addView(helpDivider, helpDividerParams);
+        addSettingDivider(aboutCard);
 
-        LinearLayout securityRow = settingRow(R.drawable.ic_shield_simple, "安全与隐私");
+        LinearLayout securityRow = settingRow(R.drawable.ic_shield_simple, true);
         TextView securitySub = (TextView) securityRow.getChildAt(1);
         renderSettingRow(securitySub, "安全与隐私", "Keystore 加密 · 只读采集");
         aboutCard.addView(securityRow);
@@ -425,14 +395,9 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("知道了", null)
                 .show());
 
-        View aboutDivider = new View(this);
-        aboutDivider.setBackgroundColor(BORDER);
-        LinearLayout.LayoutParams aboutDividerParams = new LinearLayout.LayoutParams(-1, dp(1));
-        aboutDividerParams.leftMargin = dp(66);
-        aboutDividerParams.rightMargin = dp(12);
-        aboutCard.addView(aboutDivider, aboutDividerParams);
+        addSettingDivider(aboutCard);
 
-        LinearLayout aboutRow = settingRow(R.drawable.ic_pandora_ota, "关于 Pandora OTA");
+        LinearLayout aboutRow = settingRow(R.drawable.ic_pandora_ota, true);
         TextView aboutSub = (TextView) aboutRow.getChildAt(1);
         renderSettingRow(aboutSub, "关于 Pandora OTA",
                 "版本 " + getAppVersion() + " · Xiaomi 17 Pro");
@@ -462,9 +427,10 @@ public final class MainActivity extends Activity {
         LinearLayout bottom = new LinearLayout(this);
         bottom.setGravity(android.view.Gravity.CENTER_VERTICAL);
         bottom.setOrientation(LinearLayout.HORIZONTAL);
-        bottom.setPadding(dp(18), dp(4), dp(18), dp(5));
+        bottom.setPadding(dp(OtaUi.PAGE_INSET), dp(4), dp(OtaUi.PAGE_INSET), dp(5));
+        bottom.setMinimumHeight(dp(60));
         bottom.setBackgroundColor(Color.rgb(252, 253, 255));
-        shell.addView(bottom, new LinearLayout.LayoutParams(-1, dp(60)));
+        shell.addView(bottom, new LinearLayout.LayoutParams(-1, -2));
         int[] glyphs = {R.drawable.ic_nav_workbench, R.drawable.ic_nav_records, R.drawable.ic_nav_settings};
         String[] labels = {"工作台", "记录", "设置"};
         for (int i = 0; i < 3; i++) {
@@ -480,10 +446,11 @@ public final class MainActivity extends Activity {
             icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
             icon.setPadding(dp(5), dp(5), dp(5), dp(5));
             item.addView(icon, new LinearLayout.LayoutParams(dp(31), dp(31)));
-            TextView label = text(labels[i], 10, MUTED, true);
+            TextView label = text(labels[i], 11, MUTED, true);
             label.setGravity(android.view.Gravity.CENTER);
             item.addView(label, blockParams(dp(2)));
-            bottom.addView(item, new LinearLayout.LayoutParams(0, -1, 1));
+            item.setMinimumHeight(dp(OtaUi.TOUCH));
+            bottom.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
             navIcons[i] = icon;
             navLabels[i] = label;
             navItems[i] = item;
@@ -505,10 +472,6 @@ public final class MainActivity extends Activity {
                     showDevice();
                 }
                 refresh();
-                if (capturePolicySub != null) {
-                    renderSettingRow(capturePolicySub, "采集设置",
-                            "活动 slot " + slotLabel + " · 只读完整采集");
-                }
             });
             try {
                 RootCollector.purgeStaleStaging(getApplicationContext());
@@ -519,25 +482,40 @@ public final class MainActivity extends Activity {
         });
     }
 
-    private LinearLayout settingRow(int drawable, String title) {
+    private void addSettingDivider(LinearLayout card) {
+        View divider = new View(this);
+        divider.setBackgroundColor(BORDER);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, dp(1));
+        params.leftMargin = dp(62);
+        params.rightMargin = dp(12);
+        card.addView(divider, params);
+    }
+
+    private LinearLayout settingRow(int drawable, boolean navigates) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(13), dp(10), dp(13));
+        row.setPadding(dp(10), dp(10), dp(10), dp(10));
+        row.setMinimumHeight(dp(OtaUi.ROW));
         row.setClickable(true);
         row.setFocusable(true);
         row.setBackground(touchBackground(Color.TRANSPARENT, dp(18)));
 
-        ImageView icon = iconBox(drawable, dp(48), dp(15));
+        ImageView icon = iconBox(drawable, dp(40), dp(12));
         row.addView(icon);
 
         TextView copy = text("", 12, MUTED, false);
-        copy.setTag(title);
         LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(0, -2, 1);
         copyParams.leftMargin = dp(12);
         row.addView(copy, copyParams);
 
-        TextView chevron = text("›", 27, MUTED, false);
-        row.addView(chevron);
+        if (navigates) {
+            TextView chevron = text("›", 23, MUTED, false);
+            chevron.setGravity(android.view.Gravity.CENTER);
+            chevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(20), -2);
+            params.leftMargin = dp(6);
+            row.addView(chevron, params);
+        }
         return row;
     }
 
@@ -547,13 +525,13 @@ public final class MainActivity extends Activity {
         int split = title.length() + 1;
         styled.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),
                 0, title.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        styled.setSpan(new android.text.style.ForegroundColorSpan(MUTED),
+        styled.setSpan(new android.text.style.ForegroundColorSpan(OtaUi.MUTED),
                 split, content.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        styled.setSpan(new android.text.style.RelativeSizeSpan(0.84f),
+        styled.setSpan(new android.text.style.RelativeSizeSpan(13f / 15f),
                 split, content.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         view.setText(styled);
         view.setTextColor(INK);
-        view.setTextSize(14);
+        view.setTextSize(15);
         view.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
         view.setLineSpacing(dp(1), 1.06f);
     }
@@ -588,7 +566,7 @@ public final class MainActivity extends Activity {
                 12, MUTED, false), blockParams(dp(7)));
 
         LinearLayout steps = vertical();
-        steps.setBackground(round(WHITE, dp(22)));
+        steps.setBackground(round(WHITE, dp(OtaUi.CARD_RADIUS)));
         steps.setPadding(dp(15), dp(8), dp(15), dp(8));
         steps.setElevation(dp(1));
         guide.addView(steps, blockParams(dp(16)));
@@ -792,9 +770,8 @@ public final class MainActivity extends Activity {
     private void checkRootInSettings() {
         if (busy) return;
         busy = true;
-        rootPill.setText("Root 检查中");
-        rootStatus.setVisibility(View.VISIBLE);
-        rootStatus.setText("正在检查 Root 授权…");
+        renderSettingRow(rootSummary, "检查 Root 授权", "正在检查…");
+        rootStatus.setVisibility(View.GONE);
         refresh();
         worker.execute(() -> {
             String failure = "";
@@ -804,12 +781,9 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 boolean authorized = detail.isEmpty();
-                rootPill.setText(authorized ? "✓  Root 已授权" : "Root 未授权");
-                rootPill.setTextColor(authorized ? Color.rgb(31, 117, 93) : WARNING);
-                rootPill.setBackground(round(authorized ? Color.rgb(229, 247, 240) : FIELD, dp(18)));
+                renderSettingRow(rootSummary, "检查 Root 授权", authorized ? "已授权" : "检查失败 · 点按重试");
                 rootStatus.setVisibility(authorized ? View.GONE : View.VISIBLE);
-                rootStatus.setText(authorized ? "Root 已授权" : "授权检查失败 · " + detail);
-                rootButton.setVisibility(authorized ? View.GONE : View.VISIBLE);
+                rootStatus.setText(authorized ? "" : detail);
                 finishBusy();
             });
         });
@@ -1239,7 +1213,8 @@ public final class MainActivity extends Activity {
         repoField.setEnabled(!busy);
         tokenField.setEnabled(!busy);
         bootOption.setEnabled(false);
-        rootButton.setEnabled(!busy);
+        rootRow.setEnabled(!busy);
+        verifyRow.setEnabled(!busy);
         uploadProgress.setVisibility(uploading ? View.VISIBLE : View.GONE);
         boolean showProgress = uploading;
         uploadStage.setVisibility(showProgress ? View.VISIBLE : View.GONE);
@@ -1387,14 +1362,14 @@ public final class MainActivity extends Activity {
 
     private LinearLayout pageContents(ScrollView scroll) {
         LinearLayout contents = vertical();
-        contents.setPadding(dp(18), dp(8), dp(18), dp(30));
+        contents.setPadding(dp(OtaUi.PAGE_INSET), dp(8), dp(OtaUi.PAGE_INSET), dp(30));
         scroll.addView(contents);
         return contents;
     }
 
     private LinearLayout surfaceCard(LinearLayout parent, int top, int inset) {
         LinearLayout card = vertical();
-        GradientDrawable bg = round(WHITE, dp(24));
+        GradientDrawable bg = round(WHITE, dp(OtaUi.CARD_RADIUS));
         card.setBackground(bg);
         card.setElevation(dp(1));
         card.setPadding(inset, dp(21), inset, dp(23));
@@ -1485,7 +1460,8 @@ public final class MainActivity extends Activity {
             boolean active = recordsExpanded && records.captures.contains(selected);
             LinearLayout item = new LinearLayout(this);
             item.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(14), dp(13), dp(14), dp(13));
+            item.setPadding(dp(14), dp(10), dp(14), dp(10));
+            item.setMinimumHeight(dp(OtaUi.ROW));
             item.setFocusable(true);
             item.setBackground(touchBackground(active ? LIGHT_TEAL : WHITE, dp(20)));
             item.setElevation(dp(1));
@@ -1570,7 +1546,7 @@ public final class MainActivity extends Activity {
 
     private Button actionTile(String caption, int drawable) {
         Button control = button(caption, false);
-        control.setTextSize(11);
+        control.setTextSize(13);
         control.setCompoundDrawablesWithIntrinsicBounds(0, drawable, 0, 0);
         control.setCompoundDrawablePadding(dp(7));
         control.setPadding(dp(5), dp(9), dp(5), dp(8));
@@ -2042,43 +2018,7 @@ public final class MainActivity extends Activity {
     }
 
     private Button button(String caption, boolean primary) {
-        Button b = new Button(this);
-        b.setText(caption);
-        b.setAllCaps(false);
-        b.setTextSize(14);
-        b.setLetterSpacing(0.015f);
-        b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        b.setTextColor(primary ? WHITE : TEAL);
-        b.setBackground(touchBackground(primary ? TEAL : LIGHT_TEAL, dp(18)));
-        b.setMinHeight(dp(primary ? 56 : 50));
-        b.setMinimumHeight(dp(primary ? 56 : 50));
-        b.setPadding(dp(14), 0, dp(14), 0);
-        b.setStateListAnimator(null);
-        b.setOnTouchListener((view, event) -> {
-            if (!view.isEnabled()) return false;
-            switch (event.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:
-                    view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
-                    view.animate().scaleX(.975f).scaleY(.975f).setDuration(90).start();
-                    break;
-                case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL:
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(130).start();
-                    break;
-            }
-            return false;
-        });
-        return b;
-    }
-
-    private RippleDrawable primaryGradientBackground() {
-        GradientDrawable gradient = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{Color.rgb(58, 129, 255), Color.rgb(35, 105, 230)});
-        gradient.setCornerRadius(dp(18));
-        return new RippleDrawable(
-                ColorStateList.valueOf(Color.argb(34, 255, 255, 255)),
-                gradient, round(WHITE, dp(18)));
+        return OtaUi.button(this, caption, primary);
     }
 
     private GradientDrawable round(int color, int radius) {

@@ -69,10 +69,10 @@ public final class BackupActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(12), dp(8), dp(18), dp(8));
-        shell.addView(top, new LinearLayout.LayoutParams(-1, dp(60)));
+        shell.addView(top, new LinearLayout.LayoutParams(-1, -2));
         Button back = button("返回", false);
         back.setContentDescription("返回工作台");
-        top.addView(back, new LinearLayout.LayoutParams(dp(72), dp(42)));
+        top.addView(back, new LinearLayout.LayoutParams(-2, -2));
         back.setOnClickListener(v -> { if (!busy) finish(); });
         TextView title = text("重启前备份", 20, INK, true);
         title.setPadding(dp(12), 0, 0, 0);
@@ -82,7 +82,7 @@ public final class BackupActivity extends Activity {
         scroll.setFillViewport(true);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout body = column();
-        body.setPadding(dp(18), dp(8), dp(18), dp(30));
+        body.setPadding(dp(OtaUi.PAGE_INSET), dp(8), dp(OtaUi.PAGE_INSET), dp(30));
         scroll.addView(body);
 
         form = card(body, "确认 OTA 已安装");
@@ -131,14 +131,15 @@ public final class BackupActivity extends Activity {
         primary.setOnClickListener(v -> performNextStep());
         secondary = text("", 13, BLUE, true);
         secondary.setGravity(Gravity.CENTER);
-        secondary.setMinHeight(dp(44));
+        OtaUi.textAction(secondary, BLUE);
+        secondary.setGravity(Gravity.CENTER);
         body.addView(secondary, space(3));
         secondary.setOnClickListener(v -> {
             showStep(step == Step.FORM ? Step.SAVED : Step.FORM);
             setStatus("", false);
         });
         deleteBackup = button("删除本地备份", false);
-        deleteBackup.setTextColor(WARNING);
+        deleteBackup.setTextColor(OtaUi.actionText(WARNING));
         body.addView(deleteBackup, space(8));
         deleteBackup.setOnClickListener(v -> confirmDeleteBackup());
         showStep(Step.FORM);
@@ -387,7 +388,7 @@ public final class BackupActivity extends Activity {
     private LinearLayout card(LinearLayout parent, String title) {
         LinearLayout view = column();
         view.setPadding(dp(18), dp(17), dp(18), dp(18));
-        view.setBackground(round(Color.WHITE, 22));
+        view.setBackground(round(Color.WHITE, OtaUi.CARD_RADIUS));
         view.setElevation(dp(1));
         parent.addView(view, space(10));
         view.addView(text(title, 17, INK, true));
@@ -410,18 +411,8 @@ public final class BackupActivity extends Activity {
         return view;
     }
 
-    private Button button(String value, boolean primary) {
-        Button view = new Button(this);
-        view.setText(value);
-        view.setAllCaps(false);
-        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        view.setTextSize(14);
-        view.setMinHeight(dp(primary ? 54 : 42));
-        view.setMinimumHeight(dp(primary ? 54 : 42));
-        view.setTextColor(primary ? Color.WHITE : BLUE);
-        view.setBackground(round(primary ? BLUE : LIGHT_BLUE, 16));
-        view.setStateListAnimator(null);
-        return view;
+    private Button button(String title, boolean primary) {
+        return OtaUi.button(this, title, primary);
     }
 
     private GradientDrawable round(int color, int radius) {
