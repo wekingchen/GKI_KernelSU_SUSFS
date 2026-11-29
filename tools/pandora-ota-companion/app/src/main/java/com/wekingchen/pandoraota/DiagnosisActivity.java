@@ -25,7 +25,8 @@ public final class DiagnosisActivity extends Activity {
     private DiagnosisClient.Task currentTask;
     private JSONObject evidence;
     private DiagnosisUploader.Receipt receipt;
-    private TextView taskInfo,readInfo,uploadInfo,scopeInfo;
+    private TextView taskInfo,readInfo,uploadInfo,scopeInfo,operationStatus;
+    private LinearLayout readCard, submitCard, resultCard;
     private Button loadButton,readButton,previewButton,submitButton,retryButton,releaseButton,reviewButton,reviewSourceButton;
     private long reviewRunId;
     private CheckBox reviewed;
@@ -61,6 +62,10 @@ public final class DiagnosisActivity extends Activity {
         shell.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout body=column();body.setPadding(dp(18),dp(8),dp(18),dp(30));scroll.addView(body);
         body.addView(text("仅在 OTA ABI 检查被阻断时使用 · 不刷机、不改系统",12,MUTED,false));
+        operationStatus = text("", 13, MUTED, false);
+        operationStatus.setVisibility(View.GONE);
+        operationStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        body.addView(operationStatus, space(8));
 
         LinearLayout intro=card(body,"01  为什么需要补采","自动识别当前 OTA 的阻断原因，不再手动找命令");
         taskInfo=text("正在核验当前 GitHub 来源与待补充的证据…",13,INK,false);
@@ -68,18 +73,21 @@ public final class DiagnosisActivity extends Activity {
         loadButton=button("重新读取补采任务",false);
         intro.addView(loadButton,space(12));loadButton.setOnClickListener(v->loadTask());
 
-        LinearLayout read=card(body,"02  只读检查手机","仅采集当前任务需要的状态，不读取原始分区镜像");
+        LinearLayout read=readCard=card(body,"02  只读检查手机","仅采集当前任务需要的状态，不读取原始分区镜像");
         scopeInfo=text("需先完成可信任务核验。不会上传内核地址、完整 cmdline 或系统日志。",12,MUTED,false);
         read.addView(scopeInfo,space(12));
-        readButton=button("开始只读采集",false);
+        readButton=button("开始只读采集",true);
         read.addView(readButton,space(12));readButton.setOnClickListener(v->collect());
         readInfo=text("尚未采集",12,MUTED,false);
         readInfo.setTextIsSelectable(true);read.addView(readInfo,space(9));
-        previewButton=button("预览将提交的内容",false);
+        previewButton=button("预览将提交的内容",true);
         read.addView(previewButton,space(9));previewButton.setOnClickListener(v->showPreview());
 
-        LinearLayout submit=card(body,"03  核对后提交","先预览，再决定是否发送到 GitHub");
+        LinearLayout submit=submitCard=card(body,"03  核对后提交","先预览，再决定是否发送到 GitHub");
         submit.addView(text("只发送白名单状态和模块 GNU Note 的 SHA-256，不发送原始内存、内核地址或完整日志。GitHub 草稿只用于核验，提交不会解锁 ABI、刷机或 LKG。",11,MUTED,false),space(12));
+        Button reviewPreview = button("重新查看预览", false);
+        submit.addView(reviewPreview, space(9));
+        reviewPreview.setOnClickListener(v -> { if (!busy) showPreview(); });
         reviewed=new CheckBox(this);reviewed.setText("已检查预览内容，同意将本次只读诊断信息上传到 GitHub 草稿");
         reviewed.setTextSize(12);reviewed.setTextColor(INK);
         reviewed.setButtonTintList(ColorStateList.valueOf(BLUE));
@@ -88,7 +96,7 @@ public final class DiagnosisActivity extends Activity {
         submitButton=button("核对并上传诊断报告",true);submit.addView(submitButton,space(10));
         submitButton.setOnClickListener(v->confirmUpload());
 
-        LinearLayout result=card(body,"提交与审核状态","GitHub 只做证据接收审核，不会自动判定内核兼容");
+        LinearLayout result=resultCard=card(body,"提交与审核状态","GitHub 只做证据接收审核，不会自动判定内核兼容");
         uploadInfo=text("尚未提交",12,MUTED,false);
         uploadInfo.setTextIsSelectable(true);result.addView(uploadInfo,space(12));
         retryButton=button("重新通知审核工作流",false);
@@ -372,7 +380,10 @@ public final class DiagnosisActivity extends Activity {
     private interface Operation{String perform()throws Exception;}
     private void run(String label,Operation operation){
         if(busy)return;
-        busy=true;errorText="";renderControls();
+        busy=true;errorText="";
+        operationStatus.setText(label);
+        operationStatus.setVisibility(View.VISIBLE);
+        renderControls();
         worker.execute(()->{
             String result=null;Exception failed=null;
             try{result=operation.perform();}catch(Exception e){failed=e;}
@@ -380,6 +391,7 @@ public final class DiagnosisActivity extends Activity {
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 busy=false;
+                operationStatus.setVisibility(View.GONE);
                 if(error!=null){
                     errorText=error.getMessage()==null?"操作未完成":error.getMessage();
                     if(errorText.length()>230)errorText=errorText.substring(0,230);
@@ -396,7 +408,14 @@ public final class DiagnosisActivity extends Activity {
         });
     }
     private void renderControls(){
-        if(loadButton==null)return;
+        if (readCard == null || submitCard == null || resultCard == null || releaseButton == null) return;
+        boolean canCollect = currentTask != null && receipt == null;
+        loadButton.setVisibility(currentTask == null ? View.VISIBLE : View.GONE);
+        readCard.setVisibility(canCollect ? View.VISIBLE : View.GONE);
+        submitCard.setVisibility(canCollect && previewed ? View.VISIBLE : View.GONE);
+        resultCard.setVisibility(receipt != null || (previewed && !errorText.isEmpty()) ? View.VISIBLE : View.GONE);
+        readButton.setVisibility(evidence == null ? View.VISIBLE : View.GONE);
+        previewButton.setVisibility(evidence != null && !previewed ? View.VISIBLE : View.GONE);
         loadButton.setEnabled(!busy);
         loadButton.setText(busy&&currentTask==null?"正在核验补采任务…":"重新读取补采任务");
         readButton.setAlpha(!busy&&currentTask!=null&&receipt==null?1f:0.45f);
@@ -405,6 +424,7 @@ public final class DiagnosisActivity extends Activity {
         previewButton.setEnabled(!busy&&evidence!=null);
         reviewed.setEnabled(!busy&&evidence!=null&&previewed&&receipt==null);
         submitButton.setEnabled(!busy&&currentTask!=null&&evidence!=null&&previewed&&reviewed.isChecked()&&receipt==null);
+        submitButton.setAlpha(submitButton.isEnabled() ? 1f : .5f);
         retryButton.setVisibility(receipt!=null&&!receipt.dispatched?View.VISIBLE:View.GONE);
         retryButton.setEnabled(!busy);
         reviewButton.setVisibility(receipt!=null&&receipt.dispatched?View.VISIBLE:View.GONE);

@@ -321,7 +321,7 @@ public final class MainActivity extends Activity {
         LinearLayout stageCard = surfaceCard(work, dp(18), dp(18));
         work.removeView(stageCard);
         work.addView(stageCard, workbenchPosition, blockParams(dp(14)));
-        stageCard.addView(sectionHeading("", "本次 OTA", "查看当前进度和下一步操作"));
+        stageCard.addView(sectionHeading("", "本次 OTA", ""));
         stageState = text("正在读取本机系统…", 14, INK, false);
         stageCard.addView(stageState, blockParams(dp(12)));
         stageCheckedAt = text("", 11, MUTED, false);
@@ -342,22 +342,6 @@ public final class MainActivity extends Activity {
 
         // Records — status-led, concise and action-oriented.
         records.addView(pageHeading("记录", "采集文件与 GitHub 记录"));
-        Button collectAgain = button("采集当前系统 / 软件修订", false);
-        records.addView(collectAgain, blockParams(dp(12)));
-        collectAgain.setOnClickListener(v -> {
-            if (!RootCollector.isPandora()) return;
-            if (!store.hasToken()) {
-                selectTab(2);
-                return;
-            }
-            selectTab(0);
-            startCapturePreflight();
-        });
-        collectAgain.setVisibility(RootCollector.isPandora() ? View.VISIBLE : View.GONE);
-        Button pastFeedback = button("填写测试结果", false);
-        pastFeedback.setOnClickListener(v -> startActivity(new Intent(this, FeedbackActivity.class)));
-        records.addView(pastFeedback, blockParams(dp(8)));
-
         LinearLayout recordOverview = new LinearLayout(this);
         recordOverview.setOrientation(LinearLayout.HORIZONTAL);
         records.addView(recordOverview, blockParams(dp(18)));
@@ -446,6 +430,23 @@ public final class MainActivity extends Activity {
         localHeader.addView(localCount);
         archiveListing = vertical();
         records.addView(archiveListing, blockParams(dp(7)));
+
+        Button collectAgain = button("采集当前系统 / 软件修订", false);
+        records.addView(collectAgain, blockParams(dp(18)));
+        collectAgain.setOnClickListener(v -> {
+            if (!RootCollector.isPandora()) return;
+            if (!store.hasToken()) {
+                selectTab(2);
+                return;
+            }
+            selectTab(0);
+            startCapturePreflight();
+        });
+        collectAgain.setVisibility(RootCollector.isPandora() ? View.VISIBLE : View.GONE);
+        Button pastFeedback = button("填写测试结果", false);
+        pastFeedback.setOnClickListener(v -> startActivity(new Intent(this, FeedbackActivity.class)));
+        records.addView(pastFeedback, blockParams(dp(8)));
+
 
         // Settings — list-style, matching the selected commercial concept.
         settings.addView(pageHeading("设置", "连接、采集与安全"));
@@ -1522,7 +1523,7 @@ public final class MainActivity extends Activity {
         lp.leftMargin = dp(13);
         row.addView(labels, lp);
         labels.addView(text(heading, 18, INK, true));
-        labels.addView(text(detail, 11, MUTED, false), blockParams(dp(4)));
+        if (!detail.isEmpty()) labels.addView(text(detail, 11, MUTED, false), blockParams(dp(4)));
         return row;
     }
 
@@ -1853,10 +1854,16 @@ public final class MainActivity extends Activity {
                     action("查看功能版构建", () -> openStageRun(state.json.optLong("custom_run_id")));
                     break;
                 case "LKG_ARCHIVED":
-                    if (!currentCapture) action("重启前备份", this::openBackup);
-                    if (!currentCapture) backupLink.setVisibility(View.GONE);
+                    action("重启前备份", this::openBackup);
+                    backupLink.setVisibility(View.GONE);
+                    break;
+                case "NO_NEW_OTA":
+                    stageState.setText("当前版本暂无待处理的 OTA。\n更新器显示「立即重启」时，可以先备份。");
+                    action("重启前备份", this::openBackup);
+                    backupLink.setVisibility(View.GONE);
                     break;
                 default:
+                    stageDetails.setVisibility(View.GONE);
                     action("查看进度详情", this::showOtaDetails);
             }
             return;
@@ -1877,7 +1884,7 @@ public final class MainActivity extends Activity {
                 && liveSlotLabel.equals(latestBackup.target);
         stageState.setText(next + (backupMatches
                 ? "\n已匹配重启前备份。恢复应用 Root 授权后，检查并采集当前系统。"
-                : "\n已重启到新系统可采集。更新器显示等待重启时，请先备份。"));
+                : "\n如果已重启到新版本，可检查并采集。更新器还在等待重启时，先备份。"));
         action(store.hasToken() ? "检查并采集" : "设置 GitHub 连接",
                 store.hasToken() ? this::startCapturePreflight : () -> selectTab(2));
     }

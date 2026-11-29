@@ -1,14 +1,21 @@
 package com.wekingchen.pandoraota;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,121 +25,220 @@ import java.util.concurrent.Executors;
 
 public final class BackupActivity extends Activity {
     private static final int EXPORT = 201;
+    private static final int BG = Color.rgb(247, 249, 253), INK = Color.rgb(24, 34, 53);
+    private static final int MUTED = Color.rgb(112, 124, 145), BLUE = Color.rgb(35, 105, 230);
+    private static final int LIGHT_BLUE = Color.rgb(233, 241, 255), WARNING = Color.rgb(173, 86, 45);
+
+    private enum Step { FORM, REVIEW, SAVED }
+
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private LinearLayout form, review, saved;
     private EditText version;
     private CheckBox installed;
-    private TextView status, saved;
-    private Button start, export;
+    private TextView slots, summary, status, secondary;
+    private Button primary;
     private ProgressBar progress;
     private PreRebootBackup.Record record;
-    private boolean busy;
+    private Step step = Step.FORM;
+    private boolean busy, transferring;
+    private String runningBuild, targetBuild, exportName;
+    private PreRebootBackup.Slots confirmedSlots;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(20), dp(12), dp(20), dp(24));
-        page.setBackgroundColor(Color.rgb(247, 249, 253));
-        scroll.addView(page);
-        setContentView(scroll);
-        if (Build.VERSION.SDK_INT >= 35) scroll.setOnApplyWindowInsetsListener((view, insets) -> {
+        exportName = state == null ? null : state.getString("export_name");
+        getWindow().setStatusBarColor(BG);
+        getWindow().setNavigationBarColor(BG);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+
+        LinearLayout shell = column();
+        shell.setBackgroundColor(BG);
+        setContentView(shell);
+        if (Build.VERSION.SDK_INT >= 35) shell.setOnApplyWindowInsetsListener((view, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-            scroll.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            shell.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
 
-        Button back = new Button(this);
-        back.setText("返回工作台");
-        back.setOnClickListener(v -> onBackPressed());
-        page.addView(back);
-        addText(page, "重启前备份", 23);
-        addText(page, "在小米更新器显示「立即重启」后打开此页。准备把目标槽的 boot、init_boot、vendor_boot、dtbo 保存到本机。", 15);
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(12), dp(8), dp(18), dp(8));
+        shell.addView(top, new LinearLayout.LayoutParams(-1, dp(60)));
+        Button back = button("返回", false);
+        back.setContentDescription("返回工作台");
+        top.addView(back, new LinearLayout.LayoutParams(dp(72), dp(42)));
+        back.setOnClickListener(v -> { if (!busy) finish(); });
+        TextView title = text("重启前备份", 20, INK, true);
+        title.setPadding(dp(12), 0, 0, 0);
+        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout body = column();
+        body.setPadding(dp(18), dp(8), dp(18), dp(30));
+        scroll.addView(body);
+
+        form = card(body, "确认 OTA 已安装");
+        form.addView(text("小米更新器显示「立即重启」后，先在这里备份。", 13, MUTED, false), space(8));
+        form.addView(text("更新页上的目标系统版本", 13, INK, true), space(16));
         version = new EditText(this);
         version.setSingleLine(true);
-        version.setHint("目标系统版本，如 OS4.0.8.0.XBLCNXM");
         version.setId(101);
-        page.addView(version);
+        version.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        version.setTextSize(14);
+        version.setTextColor(INK);
+        version.setHint("例如 OS4.0.8.0.XBLCNXM");
+        version.setHintTextColor(MUTED);
+        version.setPadding(dp(13), dp(11), dp(13), dp(11));
+        version.setBackground(round(LIGHT_BLUE, 12));
+        form.addView(version, space(7));
         installed = new CheckBox(this);
-        installed.setText("更新器已显示等待重启，手机仍在旧系统，目标槽的镜像还未修补。");
         installed.setId(102);
-        page.addView(installed);
-        start = new Button(this);
-        start.setText("检查版本和槽位");
-        page.addView(start);
-        start.setOnClickListener(v -> inspect());
+        installed.setText("更新器已显示「立即重启」，目标槽镜像还未修补");
+        installed.setTextSize(13);
+        installed.setTextColor(INK);
+        installed.setButtonTintList(ColorStateList.valueOf(BLUE));
+        form.addView(installed, space(12));
+
+        review = card(body, "核对运行槽和目标槽");
+        slots = text("", 14, INK, false);
+        review.addView(slots, space(12));
+        review.addView(text("将保存 boot、init_boot、vendor_boot 和 dtbo 四个镜像。", 13, MUTED, false), space(12));
+
+        saved = card(body, "四个镜像已校验");
+        summary = text("", 14, INK, false);
+        saved.addView(summary, space(12));
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(4);
-        page.addView(progress);
-        status = addText(page, "请先确认 OTA 已安装完成。", 14);
-        saved = addText(page, "正在读取最近的本地备份…", 14);
-        export = new Button(this);
-        export.setText("导出原始镜像和校验清单");
-        page.addView(export);
-        export.setOnClickListener(v -> startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
-                .putExtra(Intent.EXTRA_TITLE, record.exportName()), EXPORT));
-        run("正在检查本地备份…", () -> {
-            PreRebootBackup.Record recent = PreRebootBackup.latest(this);
-            runOnUiThread(() -> showRecord(recent));
-            return "请确认更新器显示「立即重启」，然后检查槽位。";
+        progress.setProgressTintList(ColorStateList.valueOf(BLUE));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(LIGHT_BLUE));
+        LinearLayout.LayoutParams bar = space(14);
+        bar.height = dp(5);
+        body.addView(progress, bar);
+        status = text("", 13, MUTED, false);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        body.addView(status, space(10));
+        primary = button("检查版本和槽位", true);
+        body.addView(primary, space(14));
+        primary.setOnClickListener(v -> performNextStep());
+        secondary = text("", 13, BLUE, true);
+        secondary.setGravity(Gravity.CENTER);
+        secondary.setMinHeight(dp(44));
+        body.addView(secondary, space(3));
+        secondary.setOnClickListener(v -> {
+            showStep(step == Step.FORM ? Step.SAVED : Step.FORM);
+            setStatus("", false);
         });
+        showStep(Step.FORM);
+        if (exportName == null) loadRecent();
+    }
+
+    private void loadRecent() {
+        run("正在读取最近的备份…", false, () -> {
+            PreRebootBackup.Record recent = PreRebootBackup.latest(this);
+            String current = RootCollector.currentOsVersion();
+            String slot = RootCollector.currentSlotLabel();
+            boolean beforeRestart = recent != null && current.equals(recent.runningBuild)
+                    && ("A".equals(slot) || "B".equals(slot)) && !slot.equals(recent.target);
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                record = recent;
+                if (beforeRestart) showStep(Step.SAVED);
+            });
+            return "";
+        });
+    }
+
+    private void performNextStep() {
+        switch (step) {
+            case FORM: inspect(); break;
+            case REVIEW: save(); break;
+            case SAVED: chooseExport(); break;
+        }
     }
 
     private void inspect() {
-        if (!installed.isChecked()) {
-            status.setText("请先回到小米更新器确认安装已完成、等待重启。");
+        String target = version.getText().toString().trim();
+        if (target.isEmpty()) {
+            setStatus("请填写更新页上的目标系统版本。", true);
+            version.requestFocus();
             return;
         }
-        String target = version.getText().toString();
-        run("正在核对版本、Root 和槽位…", () -> {
+        if (!installed.isChecked()) {
+            setStatus("请先确认更新已经安装完成，手机还没有重启。", true);
+            return;
+        }
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(version.getWindowToken(), 0);
+        run("正在核对版本、Root 和槽位…", false, () -> {
             String source = RootCollector.currentOsVersion();
             String build = PreRebootBackup.targetBuild(target, source);
-            PreRebootBackup.Slots slots = PreRebootBackup.inspectSlots();
-            runOnUiThread(() -> confirm(source, build, slots));
-            return "请核对更新器上的版本和下面的槽位信息。";
+            PreRebootBackup.Slots checked = PreRebootBackup.inspectSlots();
+            runOnUiThread(() -> showReview(source, build, checked));
+            return "";
         });
     }
 
-    private void confirm(String source, String build, PreRebootBackup.Slots slots) {
+    void showReview(String source, String build, PreRebootBackup.Slots checked) {
         if (isFinishing() || isDestroyed()) return;
-        String slotSource = slots.verified ? "已读到下次启动槽。" :
-                "设备未报告下次启动槽，目标槽按另一槽推断。请再次核对更新器确已等待重启。";
-        new AlertDialog.Builder(this).setTitle("核对本次 OTA")
-                .setMessage("当前系统 " + source + " · 运行槽 " + slots.running
-                        + "\n目标系统 " + build + " · 目标槽 " + slots.target + "\n\n" + slotSource)
-                .setNegativeButton("返回核对", null)
-                .setPositiveButton("开始只读备份", (dialog, which) -> {
-                    progress.setProgress(0);
-                    run("正在备份，请保持手机在当前系统…", () -> {
-                        PreRebootBackup.Record result = PreRebootBackup.save(this, source, build, slots,
-                                (completed, detail) -> runOnUiThread(() -> {
-                                    progress.setProgress(completed);
-                                    status.setText(detail);
-                                }));
-                        runOnUiThread(() -> showRecord(result));
-                        return "4/4 已校验。先导出备份，再用 init_boot.img 的副本继续处理。";
-                    });
-                }).show();
+        runningBuild = source;
+        targetBuild = build;
+        confirmedSlots = checked;
+        slots.setText("当前运行槽 " + checked.running + "\n" + source
+                + "\n\n更新目标槽 " + checked.target + (checked.verified ? "" : "（根据运行槽推断）")
+                + "\n" + build + (checked.verified ? "" : "\n\n请再核对更新器确实已经显示「立即重启」。"));
+        showStep(Step.REVIEW);
     }
 
-    private void showRecord(PreRebootBackup.Record item) {
-        record = item;
-        saved.setText(item == null ? "暂无本地备份" : "最近备份 · " + item.build
-                + " · 目标槽 " + item.target + "\n保存位置：助手本地备份\n" + item.exportName());
-        export.setEnabled(!busy && item != null);
+    private void save() {
+        String source = runningBuild;
+        String target = targetBuild;
+        PreRebootBackup.Slots checked = confirmedSlots;
+        progress.setProgress(0);
+        run("开始只读备份，请保持手机在当前系统…", true, () -> {
+            PreRebootBackup.Record result = PreRebootBackup.save(this, source, target, checked,
+                    (completed, detail) -> runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        progress.setProgress(completed);
+                        setStatus(detail, false);
+                    }));
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                record = result;
+                showStep(Step.SAVED);
+            });
+            return "";
+        });
+    }
+
+    private void chooseExport() {
+        if (record == null) return;
+        exportName = record.exportName();
+        startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, exportName), EXPORT);
     }
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != EXPORT || result != RESULT_OK || data == null || data.getData() == null) return;
+        if (request != EXPORT) return;
+        String expectedName = exportName;
+        exportName = null;
+        if (result != RESULT_OK || data == null || data.getData() == null) {
+            if (record == null) loadRecent();
+            return;
+        }
         Uri destination = data.getData();
-        run("正在导出四个镜像…", () -> {
-            // Reload and verify the committed index after returning from the document picker.
-            PreRebootBackup.Record current = PreRebootBackup.latest(this);
-            if (current == null) throw new IOException("找不到可导出的本地备份。");
+        progress.setIndeterminate(true);
+        run("正在导出并回读校验…", true, () -> {
+            PreRebootBackup.Record current;
             try {
+                current = PreRebootBackup.latest(this);
+                if (current == null || !current.exportName().equals(expectedName))
+                    throw new IOException("待导出的备份已变化，请重新选择。");
                 OutputStream output = getContentResolver().openOutputStream(destination, "w");
                 if (output == null) throw new IOException("无法打开导出位置。");
                 String sha = PreRebootBackup.export(current, output);
@@ -146,48 +252,157 @@ public final class BackupActivity extends Activity {
                 catch (Exception cleanup) { e.addSuppressed(cleanup); }
                 throw e;
             }
-            return "已导出并回读校验 4/4。请在电脑保留原件，修补时使用副本。";
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                record = current;
+                showStep(Step.SAVED);
+            });
+            return "导出完成，已回读校验 ZIP。";
         });
+    }
+
+    private void showStep(Step next) {
+        step = next;
+        render();
+    }
+
+    private void render() {
+        form.setVisibility(step == Step.FORM ? View.VISIBLE : View.GONE);
+        review.setVisibility(step == Step.REVIEW ? View.VISIBLE : View.GONE);
+        saved.setVisibility(step == Step.SAVED ? View.VISIBLE : View.GONE);
+        progress.setVisibility(transferring ? View.VISIBLE : View.GONE);
+        version.setEnabled(!busy);
+        installed.setEnabled(!busy);
+        primary.setEnabled(!busy);
+        primary.setAlpha(busy ? .5f : 1f);
+        secondary.setVisibility(!busy && (step != Step.FORM || record != null) ? View.VISIBLE : View.GONE);
+        switch (step) {
+            case FORM:
+                primary.setText("检查版本和槽位");
+                secondary.setText("查看最近一次备份");
+                break;
+            case REVIEW:
+                primary.setText("开始只读备份");
+                secondary.setText("返回修改");
+                break;
+            case SAVED:
+                boolean exported = PreRebootBackup.wasExported(this, record);
+                summary.setText(record.build + " · 目标槽 " + record.target + "\n\n" + (exported
+                        ? "ZIP 已导出并校验。继续处理 init_boot 时，请使用副本。重启后回到工作台。"
+                        : "四个镜像已保存到助手。导出后请保留原件和 SHA-256 清单。"));
+                primary.setText(exported ? "再次导出 ZIP" : "导出镜像和校验清单");
+                secondary.setText("开始新的备份");
+                break;
+        }
     }
 
     private interface Operation { String run() throws Exception; }
 
-    private void run(String label, Operation operation) {
+    private void run(String label, boolean transfer, Operation operation) {
         if (busy) return;
         busy = true;
-        start.setEnabled(false);
-        export.setEnabled(false);
-        version.setEnabled(false);
-        installed.setEnabled(false);
-        status.setText(label);
+        transferring = transfer;
+        if (transfer) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        setStatus(label, false);
+        render();
         worker.execute(() -> {
             String outcome;
-            try { outcome = operation.run(); }
-            catch (Exception e) { outcome = "操作未完成：" + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()); }
+            boolean failed;
+            try {
+                outcome = operation.run();
+                failed = false;
+            } catch (Exception e) {
+                outcome = e.getMessage() == null ? "操作未完成，请重试。" : e.getMessage();
+                failed = true;
+            }
             String message = outcome;
+            boolean error = failed;
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 busy = false;
-                status.setText(message);
-                start.setEnabled(true);
-                export.setEnabled(record != null);
-                version.setEnabled(true);
-                installed.setEnabled(true);
+                transferring = false;
+                progress.setIndeterminate(false);
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                setStatus(message, error);
+                render();
             });
         });
     }
 
-    private TextView addText(LinearLayout parent, String value, int size) {
-        TextView view = new TextView(this);
-        view.setText(value);
-        view.setTextSize(size);
-        view.setTextColor(Color.rgb(24, 34, 53));
-        view.setPadding(0, dp(8), 0, dp(8));
-        parent.addView(view);
+    private void setStatus(String value, boolean error) {
+        status.setText(value);
+        status.setTextColor(error ? WARNING : MUTED);
+        status.setVisibility(value.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private LinearLayout card(LinearLayout parent, String title) {
+        LinearLayout view = column();
+        view.setPadding(dp(18), dp(17), dp(18), dp(18));
+        view.setBackground(round(Color.WHITE, 22));
+        view.setElevation(dp(1));
+        parent.addView(view, space(10));
+        view.addView(text(title, 17, INK, true));
         return view;
     }
 
+    private LinearLayout column() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    private TextView text(String value, int size, int color, boolean strong) {
+        TextView view = new TextView(this);
+        view.setText(value);
+        view.setTextSize(size);
+        view.setTextColor(color);
+        view.setLineSpacing(dp(3), 1);
+        if (strong) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private Button button(String value, boolean primary) {
+        Button view = new Button(this);
+        view.setText(value);
+        view.setAllCaps(false);
+        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setTextSize(14);
+        view.setMinHeight(dp(primary ? 54 : 42));
+        view.setMinimumHeight(dp(primary ? 54 : 42));
+        view.setTextColor(primary ? Color.WHITE : BLUE);
+        view.setBackground(round(primary ? BLUE : LIGHT_BLUE, 16));
+        view.setStateListAnimator(null);
+        return view;
+    }
+
+    private GradientDrawable round(int color, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(color);
+        shape.setCornerRadius(dp(radius));
+        return shape;
+    }
+
+    private LinearLayout.LayoutParams space(int top) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(top);
+        return lp;
+    }
+
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
-    @Override public void onBackPressed() { if (!busy) super.onBackPressed(); }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putString("export_name", exportName);
+    }
+
+    @Override public void onBackPressed() {
+        if (!busy) {
+            if (step == Step.REVIEW) {
+                showStep(Step.FORM);
+                setStatus("", false);
+            } else super.onBackPressed();
+        }
+    }
+
     @Override protected void onDestroy() { worker.shutdown(); super.onDestroy(); }
 }
