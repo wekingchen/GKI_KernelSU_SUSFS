@@ -81,6 +81,34 @@ public class StageEmulatorTest {
             JSONObject r=run();r.put(mutation[0],mutation[1]);reject(stage("NO_NEW_OTA"),r,fixed());
         }
     }
+    @Test public void exactGen8PushSourceRequiresMatchingStableArchive()throws Exception{
+        JSONObject source=run().put("id",46160899301L).put("event","push")
+            .put("path",".github/workflows/xiaomi-sm8850-os4-custom.yml")
+            .put("head_sha","f546cea33fe21052d68ca4f53608616c189c0468")
+            .put("repository",new JSONObject().put("full_name",StageClient.REPO));
+        JSONObject j=stage("LKG_ARCHIVED").put("build","OS4.0.8.0.XBLCNXM")
+            .put("source_run_id",46160899301L).put("source_head_sha",source.getString("head_sha"))
+            .put("stock_asset_id",804619319L)
+            .put("stock_input_sha256","957ea67209374ce18465859bd5088bcb382b7518fd809cb30cfdfb3b636541a9");
+        JSONArray proofs=j.getJSONArray("release_assets");
+        String[][] rows={
+            {"OS4.0.8.0.XBLCNXM-Gen8-ORIGINAL-USER-ATTESTED-boot.img","05d143ebf7808ba24accdbc2a16e52756dedc1c13673d0b5d610260326e901b5"},
+            {"OS4.0.8.0.XBLCNXM-Gen8-ORIGINAL-USER-ATTESTED-AnyKernel3.zip","87fb098ff55232001c3f0f62c7ede21a91e89d3f7dc6d82b0b37fd61f1f59703"},
+            {"ota-lkg-promotion-record.json","801f21137422801ade365a94b4bda5f996da832797d68d2831764aceea6f5a44"}};
+        for(String[] row:rows)proofs.put(new JSONObject().put("tag","pandora-os4-lkg-gen8")
+            .put("name",row[0]).put("sha256",row[1]));
+        assertTrue(StageClient.trustedLkgSource(source,j));
+        for(String[] mutation:new String[][]{{"stage","ABI_BLOCKED"},{"build","OS4.0.9.0.XBLCNXM"},
+            {"source_head_sha",HEAD},{"stock_input_sha256",SHA},{"stock_asset_id","99"}}){
+            JSONObject bad=new JSONObject(j.toString()).put(mutation[0],mutation[1]);
+            assertFalse(StageClient.trustedLkgSource(source,bad));
+        }
+        JSONObject wrong=new JSONObject(source.toString()).put("id",123);
+        assertFalse(StageClient.trustedLkgSource(wrong,j));
+        proofs.getJSONObject(1).put("sha256",SHA);
+        assertFalse(StageClient.trustedLkgSource(source,j));
+    }
+
     static class Connection extends HttpURLConnection {
         final byte[] bytes;Connection(URL url,byte[] bytes){super(url);this.bytes=bytes;}
         public void connect(){}public void disconnect(){}public boolean usingProxy(){return false;}
