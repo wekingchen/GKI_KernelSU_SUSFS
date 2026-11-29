@@ -38,6 +38,18 @@ MAX_DELETIONS = 650
 # and two most recent failures plus all referenced source/evidence runs.
 OS408_REDUNDANT_FAILED_REPACK = frozenset({46156645596, 46156745742, 46156832181,
     46156933095, 46157065037, 46157171747})
+# Intermediate repetitions from the retired PR #154, not original inputs,
+# first/last proof runs, device tests, or promoted artifacts.
+OS408_REDUNDANT_SUCCESS = {
+    "小米17 Pro OS4 / 4.0.8 原厂模块差异只读核验": frozenset({46157386220, 46157288350, 46157171741, 46157065051, 46156933122, 46156832142, 46156745693, 46156645592, 46156515315, 46154743988}),
+    "小米17 Pro OS4 / 4.0.8 EEXIST 兼容内核隔离构建（不可刷）": frozenset({46157386178, 46157288299, 46157171748, 46157065039, 46156933173, 46156832152, 46156745692, 46156645589, 46156515302}),
+}
+# Three identical post-promotion failures: retain the earliest diagnosis;
+# only retire the other two after the precise fix has produced a successful
+# trusted dev stage. Never exempt other workflow_run records.
+GEN8_STAGE_DUPLICATE_FAILURES = frozenset({46230331285, 46230350079})
+GEN8_STAGE_FIXED_RUN = 46231518510
+GEN8_STAGE_NAME = "小米17 Pro OS4 / 全链路可信阶段状态"
 
 
 def gh(path: str, method: str = "GET") -> dict:
@@ -72,6 +84,7 @@ def referenced_run_ids(repo: Path) -> set[int]:
         45141955267, 45141107858, 45142648013, 45142882806,
         44888223032, 44925895903, 41280701707,
         45196414652,  # Successful OTA V2 branch/CI cleanup transaction (34 removed).
+        46230886734, 46230317578, 46231518510, 46231114349, 46231114329,
     })
     return refs
 
@@ -92,6 +105,14 @@ def make_plan(runs: list[dict], pinned: set[int], current_id: int,
         protected.update(r["id"] for r in [
             x for x in ordered if x.get("conclusion") == "failure"][:3])
 
+    gen8_stage_fixed = any(
+        r.get("id") == GEN8_STAGE_FIXED_RUN
+        and r.get("name") == GEN8_STAGE_NAME
+        and r.get("head_branch") == "dev"
+        and r.get("head_sha") == "ec0d01bcdb12fc4dbce96f39fe0946e3cf03a068"
+        and r.get("event") == "push"
+        and r.get("status") == "completed"
+        and r.get("conclusion") == "success" for r in runs)
     deletable = []
     by_name = collections.Counter()
     seen = set()
@@ -100,16 +121,31 @@ def make_plan(runs: list[dict], pinned: set[int], current_id: int,
         if rid in seen:
             continue
         seen.add(rid)
-        if (rid in protected or r.get("status") != "completed"
-                or r.get("head_sha") in active_pr_heads
-                or r.get("event") in NON_DELETABLE_EVENTS):
-            continue
         n = r.get("name", "")
+        exact_retired_stage = (
+            gen8_stage_fixed and rid in GEN8_STAGE_DUPLICATE_FAILURES
+            and n == GEN8_STAGE_NAME
+            and r.get("head_branch") == "dev"
+            and r.get("head_sha") == "54a3e717e42390d6017408fbcb86f5aa2cd95fd3"
+            and r.get("event") == "workflow_run"
+            and r.get("conclusion") == "failure")
+        if (rid in pinned or rid == current_id or r.get("status") != "completed"
+                or r.get("head_sha") in active_pr_heads):
+            continue
+        if exact_retired_stage:
+            deletable.append(rid)
+            by_name[n] += 1
+            continue
+        if rid in protected or r.get("event") in NON_DELETABLE_EVENTS:
+            continue
+        exact_retired_success = (rid in OS408_REDUNDANT_SUCCESS.get(n, ())
+            and r.get("head_branch") == "audit/pandora-408-stock-abi-delta"
+            and r.get("event") == "pull_request" and r.get("conclusion") == "success")
         exact_retired_failure = (rid in OS408_REDUNDANT_FAILED_REPACK
             and n == "小米17 Pro OS4 / 4.0.8 EEXIST 临时启动包（仅 fastboot boot）"
             and r.get("head_branch") == "audit/pandora-408-stock-abi-delta"
             and r.get("event") == "pull_request" and r.get("conclusion") == "failure")
-        if n in NOISY_CI_NAMES or n.startswith(OLD_SINGLE_USE) or exact_retired_failure:
+        if n in NOISY_CI_NAMES or n.startswith(OLD_SINGLE_USE) or exact_retired_failure or exact_retired_success:
             deletable.append(rid)
             by_name[n] += 1
     if len(deletable) > MAX_DELETIONS:

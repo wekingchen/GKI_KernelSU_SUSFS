@@ -180,5 +180,6 @@ jobs:
           156|feat/pandora-408-verified-nonflash-baseline|d68e83b005090f78b22e7ab70d0a57b0afd8e0c9|dev|true
           157|audit/pandora-408-run43-persistent-gates|c1de5a3486fa5a7832ba3fec1818c25d6a8956dc|dev|true
           159|fix/pandora-408-gen8-custom-route|58b762e4648b28e1870d1dd7a8652d98f5a109af|dev|true
+          161|fix/pandora-gen8-trusted-stage-source|00858d48e3a2141ea7a398103943d45d71bf09c4|dev|true
           BRANCHES
           echo "OS4.0.8 结项临时分支：已删除 $cleaned 个。" >> "$GITHUB_STEP_SUMMARY"
