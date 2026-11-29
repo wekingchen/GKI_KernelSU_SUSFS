@@ -172,7 +172,16 @@ public class RemoteCleanupEmulatorTest {
                         property.setAccessible(true);
                         Button control = (Button) property.get(activity);
                         assertTrue(control.isEnabled());
-                        assertTrue(control.getText().toString().contains("清理"));
+                        assertEquals("删除本地副本", control.getText().toString());
+                        java.lang.reflect.Field details = MainActivity.class.getDeclaredField("recordCard");
+                        details.setAccessible(true);
+                        android.view.View card = (android.view.View) details.get(activity);
+                        assertEquals(android.view.View.GONE, card.getVisibility());
+                        java.lang.reflect.Field list = MainActivity.class.getDeclaredField("archiveListing");
+                        list.setAccessible(true);
+                        android.widget.LinearLayout archiveList = (android.widget.LinearLayout) list.get(activity);
+                        assertTrue(archiveList.getChildAt(0).performClick());
+                        assertEquals(android.view.View.VISIBLE, card.getVisibility());
                     } catch (Exception e) { throw new AssertionError(e); }
                 });
             }
