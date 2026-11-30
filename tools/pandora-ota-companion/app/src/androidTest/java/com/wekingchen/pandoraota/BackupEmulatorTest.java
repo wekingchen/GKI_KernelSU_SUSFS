@@ -2,6 +2,9 @@ package com.wekingchen.pandoraota;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.os.SystemClock;
 import android.view.View;
 import android.widget.Button;
@@ -80,6 +83,33 @@ public class BackupEmulatorTest {
             return type.cast(field.get(activity));
         } catch (ReflectiveOperationException error) {
             throw new AssertionError(error);
+        }
+    }
+
+    @Test public void compressedScreenshotMustBeDecodableAndNonblank() throws Exception {
+        Bitmap source = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
+        source.eraseColor(Color.WHITE);
+        try {
+            assertThrows(AssertionError.class,
+                    () -> EmulatorPreview.validateScreenshot(source, 128, 128, "blank"));
+            for (int y = 32; y < 96; y++) {
+                for (int x = 32; x < 96; x++) source.setPixel(x, y, Color.BLUE);
+            }
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            assertTrue(source.compress(Bitmap.CompressFormat.PNG, 100, png));
+            byte[] bytes = png.toByteArray();
+            assertTrue("Fixture must be smaller than retired threshold", bytes.length < 30000);
+            Bitmap decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            assertNotNull(decoded);
+            try {
+                EmulatorPreview.validateScreenshot(decoded, 128, 128, "small valid PNG");
+                assertThrows(AssertionError.class,
+                        () -> EmulatorPreview.validateScreenshot(decoded, 129, 128, "wrong dimensions"));
+            } finally {
+                decoded.recycle();
+            }
+        } finally {
+            source.recycle();
         }
     }
 
