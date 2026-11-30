@@ -38,7 +38,10 @@ jobs:
           ruby -ryaml -e 'ARGV.each { |p| YAML.parse_file(p) }' \
             .github/workflows/kernel-custom-fork.yml \
             .github/workflows/build-fork-custom.yml \
-            .github/workflows/generic-custom-auto-sync.yml
+            .github/workflows/generic-custom-auto-sync.yml \
+            .github/workflows/k50pro-droidspaces-full.yml
+          bash -n scripts/generic-custom/k50pro-droidspaces-profile.sh
+          command -v lz4 >/dev/null || { sudo apt-get update && sudo apt-get install -y lz4; }
           bash -n scripts/generic-custom/prepare-host-linker.sh
           bash -n scripts/generic-custom/prepare-lto-resources.sh
           bash -n scripts/generic-custom/monitor-lto-build.sh

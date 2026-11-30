@@ -145,3 +145,11 @@
 路由检测、真实构建调度和 SHA 门禁在 `scripts/generic-custom/try_native_upstream.sh`；配置安全策略在 `scripts/generic-custom/native_upstream_policy.py`；回归用例在 `scripts/generic-custom/test_native_upstream_policy.py`。
 
 **当前状态（2026-11-02 核对仓库配置）**：`generic-custom-route.json` 记录 mode=fork、validated_kernel_run_id=41239924766，因此仍使用用户已真机确认的隔离版。是否恢复上游由自动检查及真实编译决定，不根据文档猜测最新上游状态，也不要求用户再次确认刷机才自动停用隔离版。
+
+## 2026-11-30：K50 Pro DroidSpaces 全功能专用模式
+
+**新增选项：**原隔离版入口的 DroidSpaces 选择 `678-k50pro-full`。普通 off/678/123/345 和默认选项不变。仅用于 matisse 的 android12 5.10.209、2024-05 内核基线（实际验收 ROM 为 OS2.0.6.0.ULKCNXM / Android 14）；完整参数仍使用上表（将 DroidSpaces 选项改成新专用值），默认构建时间、空自定义版本。其他组合明确拒绝，而不是静默改变用户选择。上游自动同步改用此真机已验收组合；并行基线和候选，均通过构建日志检查、7171 个导出 CRC 及七种结构布局门禁才生成专用 AnyKernel3。普通构建路径、上游原件和小米17 Pro OS4 不受影响。
+
+用户 2026-11-30 确认 r2 安装后持久启动、Root、SUSFS、NoMount、Re-Kernel、容器启动、真实 CPU/进程限额及 Macvlan 通信、Wi-Fi/蓝牙/移动网络/相机和日常使用均正常。net_prio 槽位被 PIDs 取代，不能用于依赖 net_prio 的设备。参考 [验收记录](k50pro-droidspaces-validation.md)。
+
+正式输出仅在门禁通过后提供 `K50Pro-DroidSpaces-Full-AnyKernel3.zip`；安装器仅允许 matisse 与 5.10.209-android12-9 内核基线、已启动 Android 环境及明确的当前 A/B 活动 boot 分区；目标必须匹配活动槽，校验候选 Image、当次分区与完整 dump、写后读回。不固定 ROM 版本、Android 版本、块设备节点、分区大小或某次 boot 哈希；ROM/版本后缀不同于真机验证组合只提醒风险，不保证新固件 OEM 模块兼容。安装前请备份当前活动 boot 分区并校验哈希。任何新构建都应保留备份，不能仅凭静态检查宣称新二进制已真机验证。fastboot boot 在本机返回 unknown command；恢复使用对应活动槽的已核验 boot 备份，不随意切换槽位。

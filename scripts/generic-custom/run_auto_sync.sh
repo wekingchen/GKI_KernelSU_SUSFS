@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Unattended fork-only upstream sync. No shared upstream path may be changed.
 # Do not publish a generated build until a complete K50 Pro 5.10 smoke run
-# succeeds with the same feature choices as the last proven Run 41239924766.
+# succeeds with the original Run 41239924766 choices plus the r2 profile validated in Run 46364860303.
 set -euo pipefail
 
 [[ "$GITHUB_REPOSITORY" == "wekingchen/GKI_KernelSU_SUSFS" ]] || exit 1
@@ -64,6 +64,7 @@ cp "$WORK/state.json" "$STATE"
 ruby -ryaml -e 'ARGV.each { |p| YAML.parse_file(p) }' \
   "$FORK" ".github/workflows/kernel-custom-fork.yml"
 bash -n scripts/generic-custom/prepare-host-linker.sh
+command -v lz4 >/dev/null || { sudo apt-get update && sudo apt-get install -y lz4; }
 python3 -m unittest discover -s scripts/generic-custom -p 'test_*.py' -v
 [[ -z "$(git status --porcelain -- .github/workflows/build.yml .github/workflows/kernel-custom.yml)" ]] || exit 1
 CHANGES="$(git diff --name-only)"
@@ -82,7 +83,7 @@ git commit -m "chore(generic): sync private build to upstream blob $NEW_BLOB"
 STAGED_SHA="$(git rev-parse HEAD)"
 git push origin "$BRANCH"
 
-# This exact configuration passed in real-device K50 Pro build 41239924766.
+# Baseline choices from 41239924766, full profile from real-device r2 46364860303.
 gh workflow run kernel-custom-fork.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" \
   -f kernel_version="5.10" \
   -f os_patch_level="2024-05" \
@@ -95,7 +96,7 @@ gh workflow run kernel-custom-fork.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANC
   -f use_nomount="true" \
   -f use_networking="true" \
   -f cve_2026_43499_patch="true" \
-  -f droidspaces="678" \
+  -f droidspaces="678-k50pro-full" \
   -f droidspaces_ntsync="false" \
   -f supp_op="false" \
   -f artifact_upload_mode="仅上传 AnyKernel3.zip"
@@ -131,22 +132,23 @@ done
 
 JOBS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100")"
 jq -e '[.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) |
-         select(.conclusion=="success")] | length==1' <<< "$JOBS" >/dev/null
+         select(.conclusion=="success")] | length==2' <<< "$JOBS" >/dev/null
 ARTIFACTS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100")"
 jq -e '[.artifacts[] |
-       select(.name=="BakaSU_kernel-android12-5.10-209-AnyKernel3" and
+       select(.name=="K50Pro-DroidSpaces-Full-AnyKernel3" and
               .expired==false and .size_in_bytes>5000000)] | length==1' \
        <<< "$ARTIFACTS" >/dev/null
 
 # The successful build status alone is insufficient: upstream once soft-failed
 # BBG host genheaders, and can silently skip the Stock Config compatibility path.
-KERNEL_JOB_ID="$(jq -er '[.jobs[] |
-  select(.name | contains("5.10.209-android12-2024-05-BakaSU")) |
-  select(.conclusion=="success")] | if length==1 then .[0].id else empty end' <<< "$JOBS")"
-[[ "$KERNEL_JOB_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
-gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$KERNEL_JOB_ID/logs" > "$WORK/kernel-build.log"
-[[ -s "$WORK/kernel-build.log" ]] || { echo "::error::缺少完整内核编译日志"; exit 1; }
-python3 scripts/generic-custom/verify_fork_build_log.py "$WORK/kernel-build.log"
+mapfile -t KERNEL_JOB_IDS < <(jq -r '[.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) | select(.conclusion=="success")] | .[].id' <<< "$JOBS")
+[[ "${#KERNEL_JOB_IDS[@]}" == 2 ]] || exit 1
+for KERNEL_JOB_ID in "${KERNEL_JOB_IDS[@]}"; do
+  [[ "$KERNEL_JOB_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
+  gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$KERNEL_JOB_ID/logs" > "$WORK/kernel-build.log"
+  [[ -s "$WORK/kernel-build.log" ]] || exit 1
+  python3 scripts/generic-custom/verify_fork_build_log.py "$WORK/kernel-build.log"
+done
 
 CURRENT_DEV="$(git ls-remote origin refs/heads/dev | cut -f1)"
 [[ "$CURRENT_DEV" == "$BASE_SHA" ]] || {

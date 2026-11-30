@@ -1,0 +1,143 @@
+name: K50 Pro / DroidSpaces 全功能构建与 ABI 门禁
+on:
+  workflow_call:
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: k50pro-droidspaces-full-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: 检查专用补丁、YAML 与隔离生成器
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v lz4 >/dev/null || { sudo apt-get update && sudo apt-get install -y lz4; }
+          bash -n scripts/generic-custom/k50pro-droidspaces-profile.sh
+          python3 -m py_compile scripts/generic-custom/k50pro-droidspaces-cfs-sidecar.py
+          ruby -ryaml -e 'ARGV.each { |p| YAML.parse_file(p) }' .github/workflows/k50pro-droidspaces-full.yml .github/workflows/build-fork-custom.yml
+          python3 -m unittest discover -s scripts/generic-custom -p 'test_*.py' -v
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("data/android12/5.10.json").read_text())
+          assert any(x["date"] == "2024-05" and x["kernel"] == "5.10.209" for x in data["entries"])
+          PY
+  build:
+    needs: regression
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [baseline-layout-probe, joint-probe]
+    uses: ./.github/workflows/build-fork-custom.yml
+    with:
+      k50pro_profile: ${{ matrix.mode }}
+      android_version: android12
+      kernel_version: "5.10"
+      sub_level: "209"
+      os_patch_level: "2024-05"
+      revision: r1
+      ksu_variant: BakaSU
+      ksu_mode: "关闭"
+      use_kpm: "disabled (关闭)"
+      use_zram: true
+      use_bbg: true
+      use_rekernel: true
+      use_nomount: true
+      use_networking: true
+      cve_2026_43499_patch: true
+      enable_susfs: true
+      droidspaces: "678"
+      droidspaces_ntsync: false
+      supp_op: false
+      artifact_upload_mode: "仅上传 AnyKernel3.zip"
+
+  compare-joint:
+    if: needs.build.result == 'success'
+    needs: [regression, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: 下载同轮 ABI 基线
+        uses: actions/download-artifact@v4
+        with:
+          name: K50Pro-DroidSpaces-evidence-baseline-layout-probe
+          path: baseline-evidence
+      - name: 下载三项联合构建证据
+        uses: actions/download-artifact@v4
+        with:
+          name: K50Pro-DroidSpaces-evidence-joint-probe
+          path: candidate-evidence
+      - name: 对比导出符号及结构布局
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p abi-report
+          diff -u baseline-evidence/final.config candidate-evidence/final.config > abi-report/config.diff || test "$?" -eq 1
+          set +e
+          python3 scripts/generic-custom/compare-k50pro-abi.py baseline-evidence candidate-evidence > abi-report/exports.json 2> abi-report/comparison-error.txt
+          crc_result=$?
+          python3 scripts/generic-custom/compare-k50pro-layout.py baseline-evidence candidate-evidence > abi-report/layout.json 2> abi-report/layout-error.txt
+          layout_result=$?
+          set -e
+          cat abi-report/exports.json abi-report/comparison-error.txt abi-report/layout.json abi-report/layout-error.txt
+          printf 'crc_exit=%s\nlayout_exit=%s\n' "$crc_result" "$layout_result" | tee abi-report/result.txt
+          test "$crc_result" = 0 && test "$layout_result" = 0
+      - name: 核验两个完整构建日志
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > jobs.json
+          mapfile -t ids < <(jq -r '.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) | select(.conclusion=="success") | .id' jobs.json)
+          [[ "${#ids[@]}" == 2 ]] || { echo "::error::两个内核构建日志未齐全"; exit 1; }
+          for id in "${ids[@]}"; do
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "abi-report/build-$id.log"
+            python3 scripts/generic-custom/verify_fork_build_log.py "abi-report/build-$id.log"
+            rm "abi-report/build-$id.log"
+          done
+      - name: 验证同轮候选 Image 并生成正式专用 AnyKernel3
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v lz4 >/dev/null || { sudo apt-get update && sudo apt-get install -y lz4; }
+          python3 scripts/generic-custom/k50pro-verify-test-kernel.py candidate-evidence/raw-kernel
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("abi-report/exports.json").read_text())
+          assert not report["added"] and not report["removed"] and not report["changed"]
+          assert report["baseline_exports"] == report["candidate_exports"] == 7171
+          assert json.loads(Path("abi-report/layout.json").read_text())["result"] == "LAYOUT_MATCH"
+          PY
+          cp abi-report/exports.json abi-report/layout.json candidate-evidence/raw-kernel/
+          mkdir -p output
+          python3 scripts/generic-custom/k50pro-package-anykernel.py candidate-evidence/ak3-template candidate-evidence/raw-kernel output/K50Pro-DroidSpaces-Full-AnyKernel3.zip
+          (cd output && sha256sum *.zip > SHA256SUMS)
+      - name: 上传通过 ABI 门禁的 K50 Pro 专用包
+        uses: actions/upload-artifact@v6
+        with:
+          name: K50Pro-DroidSpaces-Full-AnyKernel3
+          path: output/
+          if-no-files-found: error
+          retention-days: 30
+      - name: 上传联合 ABI 对照报告
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: K50Pro-Joint-ABI-comparison
+          path: abi-report/
+          if-no-files-found: warn
+          retention-days: 14

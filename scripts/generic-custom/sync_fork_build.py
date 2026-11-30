@@ -26,7 +26,57 @@ SUSFS_OLD = '        run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh"\
 SUSFS_NEW = '        run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh" && bash "$GITHUB_WORKSPACE/scripts/generic-custom/susfs-compat-overlay.sh"\n'
 COMPILE_MONITOR_OLD = "              cd \"$KERNEL_ROOT\"\n\n"
 COMPILE_MONITOR_NEW = "              cd \"$KERNEL_ROOT\"\n\n              # 运行期资源快照进入构建日志；Runner 异常退出前仍尽量留下 OOM/Swap 证据。\n              bash \"$GITHUB_WORKSPACE/scripts/generic-custom/monitor-lto-build.sh\" \"$LOG_DIR\" &\n              GKI_RESOURCE_MONITOR_PID=$!\n              trap 'kill \"$GKI_RESOURCE_MONITOR_PID\" 2>/dev/null || true' EXIT\n\n"
-PRIVATE_STEPS = r'''      # Private fork-only compatibility for the Android12 / 5.10 toolchain.
+POST_ANCHOR = "      - name: 整理编译失败日志\n"
+POST_STEPS = r'''      - name: "K50 Pro DroidSpaces 真实配置与 ABI 证据"
+        if: inputs.k50pro_profile != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash "$GITHUB_WORKSPACE/scripts/generic-custom/k50pro-droidspaces-profile.sh" verify "$KERNEL_ROOT" "$DEFCONFIG"
+      - name: "上传 K50 Pro DroidSpaces 构建证据"
+        if: always() && inputs.k50pro_profile != ''
+        uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.K50PRO_EVIDENCE_NAME || 'K50Pro-DroidSpaces-evidence' }}
+          path: k50pro-droidspaces-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+      - name: "决定是否允许生成刷机包"
+        if: inputs.k50pro_profile != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "K50PRO_PROBE_ONLY=true" >> "$GITHUB_ENV"
+          echo "::notice::K50 Pro 专用构建仅在联合 ABI 门禁通过后打包"
+
+'''
+EXPERIMENT_INPUT_OLD = "      # ==================== 基础配置 ====================\n"
+EXPERIMENT_INPUT_NEW = "      # ==================== 基础配置 ====================\n      k50pro_profile:\n        required: false\n        type: string\n        default: \"\"\n"
+PACKAGING_GUARDS = (
+    ("      - name: 准备 Boot 镜像\n        run: |\n", "      - name: 准备 Boot 镜像\n        if: env.K50PRO_PROBE_ONLY != 'true'\n        run: |\n"),
+    ("      - name: 创建 AnyKernel3 压缩包\n        if: inputs.artifact_upload_mode == '上传全部'\n", "      - name: 创建 AnyKernel3 压缩包\n        if: env.K50PRO_PROBE_ONLY != 'true' && (inputs.artifact_upload_mode == '上传全部')\n"),
+    ("      - name: 准备 AnyKernel3 目录\n        if: inputs.artifact_upload_mode != '上传全部'\n", "      - name: 准备 AnyKernel3 目录\n        if: env.K50PRO_PROBE_ONLY != 'true' && (inputs.artifact_upload_mode != '上传全部')\n"),
+    ("      - name: 构建 Boot 镜像 (Android 12)\n        if: inputs.android_version == 'android12'\n", "      - name: 构建 Boot 镜像 (Android 12)\n        if: env.K50PRO_PROBE_ONLY != 'true' && (inputs.android_version == 'android12')\n"),
+    ("      - name: 构建 Boot 镜像 (Android 13+)\n        if: inputs.android_version == 'android13' || inputs.android_version == 'android14' || inputs.android_version == 'android15' || inputs.android_version == 'android16'\n", "      - name: 构建 Boot 镜像 (Android 13+)\n        if: env.K50PRO_PROBE_ONLY != 'true' && (inputs.android_version == 'android13' || inputs.android_version == 'android14' || inputs.android_version == 'android15' || inputs.android_version == 'android16')\n"),
+    ("      - name: 上传 AnyKernel3 刷入包\n        if: inputs.artifact_upload_mode != '上传全部'\n", "      - name: 上传 AnyKernel3 刷入包\n        if: env.K50PRO_PROBE_ONLY != 'true' && (inputs.artifact_upload_mode != '上传全部')\n"),
+    ("      - name: 上传全部构建产物\n        if: inputs.artifact_upload_mode == '上传全部'\n", "      - name: 上传全部构建产物\n        if: env.K50PRO_PROBE_ONLY != 'true' && (inputs.artifact_upload_mode == '上传全部')\n"),
+)
+PRIVATE_STEPS = r'''      - name: "K50 Pro DroidSpaces 专用配置"
+        if: inputs.k50pro_profile != ''
+        shell: bash
+        env:
+          K50PRO_MODE_OVERRIDE: ${{ inputs.k50pro_profile }}
+          K50PRO_IDENTITY: ${{ format('{0}/{1}/{2}/{3}/{4}/{5}', inputs.android_version, inputs.kernel_version, inputs.sub_level, inputs.os_patch_level, inputs.ksu_variant, inputs.droidspaces) }}
+        run: |
+          set -euo pipefail
+          [[ "$K50PRO_IDENTITY" == 'android12/5.10/209/2024-05/BakaSU/678' ]] || { echo "::error::K50 Pro 专用模式参数不匹配"; exit 1; }
+          case "$K50PRO_MODE_OVERRIDE" in baseline-layout-probe|joint-probe) ;; *) exit 1 ;; esac
+          echo "K50PRO_PROFILE=$K50PRO_MODE_OVERRIDE" >> "$GITHUB_ENV"
+          echo "K50PRO_EVIDENCE_NAME=K50Pro-DroidSpaces-evidence-$K50PRO_MODE_OVERRIDE" >> "$GITHUB_ENV"
+          export K50PRO_PROFILE="$K50PRO_MODE_OVERRIDE"
+          bash "$GITHUB_WORKSPACE/scripts/generic-custom/k50pro-droidspaces-profile.sh" prepare "$KERNEL_ROOT" "$DEFCONFIG"
+
+      # Private fork-only compatibility for the Android12 / 5.10 toolchain.
       - name: "修复 BBG HOST ld（仅修改 Runner 下载的构建树）"
         if: inputs.use_bbg && inputs.kernel_version == '5.10'
         shell: bash
@@ -58,16 +108,22 @@ def render(base: str) -> str:
     for old, new in ((NAME_OLD, NAME_NEW), (TIME_OLD, TIME_NEW),
                      (ENV_OLD, ENV_NEW), (RETRY_OLD, RETRY_NEW),
                      (COMPILE_ANCHOR, PRIVATE_STEPS + COMPILE_ANCHOR),
+                     (POST_ANCHOR, POST_STEPS + POST_ANCHOR),
                      (COMPILE_MONITOR_OLD, COMPILE_MONITOR_NEW),
                      (SUSFS_OLD, SUSFS_NEW)):
         s = replace_one(s, old, new)
-    return s
+    for old, new in PACKAGING_GUARDS:
+        s = replace_one(s, old, new)
+    return replace_one(s, EXPERIMENT_INPUT_OLD, EXPERIMENT_INPUT_NEW)
 
 
 def unrender(custom: str) -> str:
-    s = custom
+    s = replace_one(custom, EXPERIMENT_INPUT_NEW, EXPERIMENT_INPUT_OLD)
+    for old, new in reversed(PACKAGING_GUARDS):
+        s = replace_one(s, new, old)
     for old, new in ((SUSFS_NEW, SUSFS_OLD),
                      (COMPILE_MONITOR_NEW, COMPILE_MONITOR_OLD),
+                     (POST_STEPS + POST_ANCHOR, POST_ANCHOR),
                      (PRIVATE_STEPS + COMPILE_ANCHOR, COMPILE_ANCHOR),
                      (RETRY_NEW, RETRY_OLD), (ENV_NEW, ENV_OLD),
                      (TIME_NEW, TIME_OLD), (NAME_NEW, NAME_OLD)):
