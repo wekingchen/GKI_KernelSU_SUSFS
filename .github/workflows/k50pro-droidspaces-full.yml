@@ -22,10 +22,11 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - name: 检查实验脚本、YAML 与隔离生成器
+      - name: 检查专用补丁、YAML 与隔离生成器
         shell: bash
         run: |
           set -euo pipefail
+          command -v lz4 >/dev/null || { sudo apt-get update && sudo apt-get install -y lz4; }
           bash -n scripts/generic-custom/k50pro-droidspaces-profile.sh
           python3 -m py_compile scripts/generic-custom/k50pro-droidspaces-cfs-sidecar.py
           ruby -ryaml -e 'ARGV.each { |p| YAML.parse_file(p) }' .github/workflows/k50pro-droidspaces-full.yml .github/workflows/build-fork-custom.yml
@@ -80,7 +81,7 @@ jobs:
         with:
           name: K50Pro-DroidSpaces-evidence-baseline-layout-probe
           path: baseline-evidence
-      - name: 下载三项联合实验
+      - name: 下载三项联合构建证据
         uses: actions/download-artifact@v4
         with:
           name: K50Pro-DroidSpaces-evidence-joint-probe
@@ -100,6 +101,20 @@ jobs:
           cat abi-report/exports.json abi-report/comparison-error.txt abi-report/layout.json abi-report/layout-error.txt
           printf 'crc_exit=%s\nlayout_exit=%s\n' "$crc_result" "$layout_result" | tee abi-report/result.txt
           test "$crc_result" = 0 && test "$layout_result" = 0
+      - name: 核验两个完整构建日志
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > jobs.json
+          mapfile -t ids < <(jq -r '.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) | select(.conclusion=="success") | .id' jobs.json)
+          [[ "${#ids[@]}" == 2 ]] || { echo "::error::两个内核构建日志未齐全"; exit 1; }
+          for id in "${ids[@]}"; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "abi-report/build-$id.log"
+            python3 scripts/generic-custom/verify_fork_build_log.py "abi-report/build-$id.log"
+            rm "abi-report/build-$id.log"
+          done
       - name: 验证同轮候选 Image 并生成正式专用 AnyKernel3
         shell: bash
         run: |

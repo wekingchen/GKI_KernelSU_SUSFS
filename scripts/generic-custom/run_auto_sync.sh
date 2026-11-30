@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Unattended fork-only upstream sync. No shared upstream path may be changed.
 # Do not publish a generated build until a complete K50 Pro 5.10 smoke run
-# succeeds with the same feature choices as the last proven Run 41239924766.
+# succeeds with the original Run 41239924766 choices plus the r2 profile validated in Run 46364860303.
 set -euo pipefail
 
 [[ "$GITHUB_REPOSITORY" == "wekingchen/GKI_KernelSU_SUSFS" ]] || exit 1
@@ -64,6 +64,7 @@ cp "$WORK/state.json" "$STATE"
 ruby -ryaml -e 'ARGV.each { |p| YAML.parse_file(p) }' \
   "$FORK" ".github/workflows/kernel-custom-fork.yml"
 bash -n scripts/generic-custom/prepare-host-linker.sh
+command -v lz4 >/dev/null || { sudo apt-get update && sudo apt-get install -y lz4; }
 python3 -m unittest discover -s scripts/generic-custom -p 'test_*.py' -v
 [[ -z "$(git status --porcelain -- .github/workflows/build.yml .github/workflows/kernel-custom.yml)" ]] || exit 1
 CHANGES="$(git diff --name-only)"
@@ -82,7 +83,7 @@ git commit -m "chore(generic): sync private build to upstream blob $NEW_BLOB"
 STAGED_SHA="$(git rev-parse HEAD)"
 git push origin "$BRANCH"
 
-# This exact configuration passed in real-device K50 Pro build 41239924766.
+# Baseline choices from 41239924766, full profile from real-device r2 46364860303.
 gh workflow run kernel-custom-fork.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" \
   -f kernel_version="5.10" \
   -f os_patch_level="2024-05" \
