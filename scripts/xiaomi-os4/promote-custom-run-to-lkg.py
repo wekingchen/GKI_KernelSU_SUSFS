@@ -146,6 +146,19 @@ def main() -> int:
     emit(lines, "LKG_ROOT_MODE", root_mode)
     emit(lines, "LKG_SUSFS_EXTRA_FEATURES", susfs_extra)
     emit(lines, "LKG_USE_NOMOUNT", use_nomount)
+    # Old artifacts predate history metadata and used shallow checkout.
+    metadata = parse_env(cand / "build-metadata.txt") if (cand / "build-metadata.txt").is_file() else {}
+    history_mode = metadata.get("NOMOUNT_HISTORY_MODE", "shallow" if use_nomount == "1" else "N/A")
+    count = metadata.get("NOMOUNT_COMMIT_COUNT", "1" if use_nomount == "1" else "N/A")
+    if use_nomount == "1":
+        if history_mode not in {"full", "shallow"} or not re.fullmatch(r"[1-9][0-9]*", count):
+            raise SystemExit("invalid NoMount history metadata")
+        if history_mode == "shallow" and count != "1":
+            raise SystemExit("invalid legacy NoMount count")
+    elif (history_mode, count) != ("N/A", "N/A"):
+        raise SystemExit("unexpected NoMount history metadata for disabled feature")
+    emit(lines, "LKG_NOMOUNT_HISTORY_MODE", history_mode)
+    emit(lines, "LKG_NOMOUNT_COMMIT_COUNT", count)
     emit(lines, "LKG_DROIDSPACES", droidspaces)
     emit(lines, "LKG_USE_NTSYNC", use_ntsync)
     emit(lines, "LKG_USE_BBG", use_bbg)
