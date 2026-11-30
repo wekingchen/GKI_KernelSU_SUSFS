@@ -1,10 +1,10 @@
 # 小米 17 Pro OS4：OTA、手机采集与真机反馈操作指南
 
-核对日期：2026-11-23。适用小米 17 Pro（pandora）。**当前稳定版为 OS4.0.6.0.XBLCNXM / Gen7**，已经实际安装、确认稳定并完成发布；以 [当前 LKG 指针](../.github/config/ota-lkg-current.json) 为准。下一次新的系统 OTA 仍需按本文重新采集和验证。
+核对日期：2026-11-30。适用小米 17 Pro（pandora）。**当前稳定版为 OS4.0.8.0.XBLCNXM / Gen8**，已经实际安装、确认稳定并完成发布；以 [当前 LKG 指针](../.github/config/ota-lkg-current.json) 为准。下一次新的系统 OTA 仍需按本文重新采集和验证。
 
 ## 先记住正常流程
 
-**只有系统真正更新时才需要走一遍完整流程：**先在电脑或离线位置留好这次 OTA 的原始 `init_boot.img` → 用这次版本的镜像取得 Root → 手机 OTA 助手检查并上传 → GitHub 自动构建候选和检查兼容性 → 你在电脑临时启动并实际测试 → 手机提交测试结果 → 按需编译带 Root/SUSFS/NoMount 等功能的版本 → 真正稳定后由你手动确认晋升 LKG。
+**只有系统真正更新时才需要走一遍完整流程：**OTA 下载并安装、尚未首次重启时，用 OTA 助手只读备份目标槽 `boot/init_boot/vendor_boot/dtbo` 并导出离线副本 → 保留未修补的目标版 `init_boot.img`，按既定方式修补并恢复 Root → 正常启动目标槽 → 手机 OTA 助手检查并上传 → GitHub 自动构建候选和检查兼容性 → 你在电脑临时启动并实际测试 → 手机提交测试结果 → 按需编译带 Root/SUSFS/NoMount 等功能的版本 → 真正稳定后由你手动确认晋升 LKG。
 
 若兼容性检查失败，App 会在**需要补充证据时**显示「查看补采建议」，由你决定是否只读采集。**补采不会自动修好内核或让危险镜像可刷。**
 
@@ -69,7 +69,7 @@ fastboot boot "你的待测文件.img"
 1. 先看补采任务说明（自动核对当前 Build、SHA 和 GitHub 来源 Run）；缺少任务或来源过期时不能使用旧证据冒充新 OTA。
 2. 选择「开始只读采集」。App 只读当前所需的 Binder 模式、已加载模块状态和 GNU Note SHA；Root 不可用或某项无法读取，会提示“部分信息未取得”。这一步不重新采集 boot/img，也不切换 slot。
 3. 点击「预览将提交的内容」，确认没有错误的设备/版本后勾选同意；上传到专门的 GitHub **Draft**，服务端核验同一来源 Run 和原始 BLOCKED 报告，只标记 **REVIEW_REQUIRED**。如果附件已上传但通知未完成，只选「重新通知」，不要重复上传。
-4. 等我们分析这份证据并制定兼容方案。**补采本身不会解除 ABI 阻断，更不会自动放行 AnyKernel3 或 LKG**；之后需要重新生成待测候选并在真机验证。当前已是稳定 Gen7 的手机没有新 ABI 阻断时，完全不用进行此补采。
+4. 等我们分析这份证据并制定兼容方案。**补采本身不会解除 ABI 阻断，更不会自动放行 AnyKernel3 或 LKG**；之后需要重新生成待测候选并在真机验证。当前稳定版的手机没有新 ABI 阻断时，完全不用进行此补采。
 
 补采是 V2 的可选异常处理，不替代正常 OTA 主采集或临时启动后提交的「真机测试反馈」；页面沿用原三页导航、状态卡和独立二级页面。
 
@@ -125,8 +125,10 @@ Windows 10/11 可运行仓库最新 [`collect-pandora-stock-input.cmd`](../scrip
 
 2026-11-15 真机观察：系统更新页面显示 `4.0.5.0.XBLCNXM.D02`（相册、计算器优化），而 `ro.mi.os.version.incremental` 仍为 `OS4.0.5.0.XBLCNXM`；首次重启成功，活动 slot A、自定义内核 `6.12.69-android16-6-os4r62-custom-4k` 与 KernelSU Root 均保留。旧 A 槽四分区备份 SHA 前后相同；B 槽启动分区为全零、不可启动，因此不能误将其当成 D02 boot。该实机结果证明此次软件更新未使运行内核及 Root 丢失，但不能推导其他 OTA 类型都不改内核。
 
-从 0.13.3 起，当 Android Build 未携带 Dxx 时，用户可在 App 采集前依据更新器页面手动确认软件修订。采集包仅记录独立的 `software_revision`、`software_revision_source=USER_CONFIRMED_UPDATE_SCREEN` 以及绑定的真实 Build。服务器标记为**人工声称、未由 Android 属性验证**，只保存 Draft 和 `REVIEW_REQUIRED` 回执；不自动替换 stock-input、不运行 GKI、不晋升 LKG。0.13.3 的 D02 采集、上传与回执已完成真实验收：[D02 完整证据与 GitHub Run](pandora-ota-d02-real-device-2026-11-15.md)；0.13.4 是当时针对修订号展示的历史版本；当前 0.14.1-dev 的工作台、记录、设置、Root 与 GitHub 连接已完成手机基础回归，但不能据此声称未来 ABI 阻断后的完整补采已经实机通过。
+从 0.13.3 起，当 Android Build 未携带 Dxx 时，用户可在 App 采集前依据更新器页面手动确认软件修订。采集包仅记录独立的 `software_revision`、`software_revision_source=USER_CONFIRMED_UPDATE_SCREEN` 以及绑定的真实 Build。服务器标记为**人工声称、未由 Android 属性验证**，只保存 Draft 和 `REVIEW_REQUIRED` 回执；不自动替换 stock-input、不运行 GKI、不晋升 LKG。0.13.3 的 D02 采集、上传与回执已完成真实验收：[D02 完整证据与 GitHub Run](pandora-ota-d02-real-device-2026-11-15.md)；0.13.4 是当时针对修订号展示的历史版本；历史 0.14.1-dev 的工作台、记录、设置、Root 与 GitHub 连接已完成手机基础回归，但不能据此声称未来 ABI 阻断后的完整补采已经实机通过。
 
 软件更新页面的 `.D02` 标记不保证 `ro.mi.os.version.incremental` 含相同后缀。验收需要真实的 getprop、fingerprint 与 slot；`REVIEW_REQUIRED` 不能解读为内核不变、ABI 通过或新 LKG。
 
-当前 Gen7、历史 Gen6/Gen5/Gen4 Release 都只适用于各自记录的内核与系统输入，不是跨版本恢复包。下载并核验方式见 [长期恢复指南](xiaomi-17-pro-os4-lkg-release-archive.md)。App 既有采集/上传/本地删除已真机验证，新增预检、状态轮询和反馈表单已通过模拟器/契约；不能因此宣称另一版真实 OTA 已端到端成功。
+当前 Gen8、历史 Gen7/Gen6/Gen5/Gen4 Release 都只适用于各自记录的内核与系统输入，不是跨版本恢复包。下载并核验方式见 [长期恢复指南](xiaomi-17-pro-os4-lkg-release-archive.md)。App 既有采集/上传/本地删除已真机验证，新增预检、状态轮询和反馈表单已通过模拟器/契约；不能因此宣称另一版真实 OTA 已端到端成功。
+
+**0.16.3-dev 当前操作**：以 [App 当前使用说明](../tools/pandora-ota-companion/README.md) 的「本次 OTA」工作台为准；历史 D02 与 Gen7 案例不是当前版本操作指令。OS4.0.8 的两次持久重启及 Gen8 验收见 [真机证明](pandora-os4-408-run43-persistent-validation.md)。四镜像备份及引导流程的下一次完整真实 OTA 验收仍待完成。

@@ -19,11 +19,11 @@
 候选通过 GitHub pull_request 事件的真实隔离 CI 后才会自动合并；若上游新增高权限 Actions 工作流则保留 PR 等待人工审阅。
 不会自动刷机、生成新的真机已验证结论，也不会晋升 OS4 LKG。
 
-## 必需令牌（尚待运行环境验收）
+## 必需令牌与验收
 
 2026-11-16 的 K50 Pro 自动同步失败，是因为原 GITHUB_TOKEN 没有修改 .github/workflows 工作流文件的权限。
 仓库需要一个 Actions Secret：UPSTREAM_SYNC_PAT。令牌应仅授权本仓，Contents: Read and write、Workflows: Read and write、Pull requests: Read and write、Actions: Read and write。
 在 GitHub 仓库 Settings → Secrets and variables → Actions 中设置，不要将令牌贴到聊天、日志或仓库源码里。
 缺少凭据时，新的上游自动同步和原 K50 Pro 自动构建更新都应明确失败，不得声称已自动完成。
 
-结构、隔离门禁和静态回归经过 CI 验证后可判定完成；无人值守合入需实测 GitHub PAT 权限及下一次真实上游提交。
+用户已设置 UPSTREAM_SYNC_PAT；2026-11-30 K50 Pro 自动同步 Run 46374505326 成功。该次调度成功不代表任意未来上游改动均可合入；仍须核对实际候选构建及合入门禁。绝不输出 Secret 值。

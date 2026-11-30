@@ -1,6 +1,6 @@
 # 小米 17 Pro：怎样把真机稳定的内核定为 LKG
 
-最后核对：2026-11-23。当前正式稳定内核为 **OS4.0.6.0.XBLCNXM / Gen7**。这不是模拟测试：用户已实际确认 Gen7 的原始自定义包可以启动、持久安装和正常使用，随后仓库完成了严格重建和长期归档。
+最后核对：2026-11-30。当前正式稳定内核为 **OS4.0.8.0.XBLCNXM / Gen8**。这不是模拟测试：用户已实际确认 Gen8 的原始自定义包可以启动、持久安装和正常使用，随后仓库完成了严格重建和长期归档。
 
 **LKG 是你明确认可的“稳定版本”**，不是编译成功、临时启动成功或者 OTA 助手上传成功就会自动得到的称号。以后如有更稳的新构建，可再次由你确认并替换当前指针，历史版本仍保留。
 
@@ -23,7 +23,7 @@
 - 把你**真正在手机上用过的原始包**和 GitHub **重新构建的对照包**分开保管。后者的 CI 复现通过，不等于又进行了一次真机刷机。
 - 先下载检查 Release 的每项文件与 SHA，再更新唯一 LKG 指针、公开 Release。旧 Gen 的备份不覆盖。
 
-截至本次检查，当前指针是 [Gen7](../.github/config/ota-lkg-current.json)，公开归档在 [pandora-os4-lkg-gen7](https://github.com/wekingchen/GKI_KernelSU_SUSFS/releases/tag/pandora-os4-lkg-gen7)，来源自定义 Run **45124613997**。
+截至本次检查，当前指针是 [Gen8](../.github/config/ota-lkg-current.json)，公开归档在 [pandora-os4-lkg-gen8](https://github.com/wekingchen/GKI_KernelSU_SUSFS/releases/tag/pandora-os4-lkg-gen8)，来源自定义 Run **46160899301**（#43），晋升 Run 46229834123（#10）。
 
 ## 极少数情况下才用“修复草稿 Release”
 
@@ -43,6 +43,6 @@ OTA 助手负责采集和上传，GitHub 会自动检查 GKI 与 OEM ABI。**这
 
 ## 两条旧工作流为什么还在
 
-[旧 R62 复现](../.github/workflows/xiaomi-sm8850-os4-lkg.yml)和[旧 R62 长期归档](../.github/workflows/xiaomi-sm8850-os4-archive-lkg-release.yml)是兼容历史 OS4.0.5 / Gen4 的后台接力组件。**正常使用 Gen7 不要运行它们**；现在的新版 LKG 由统一晋升工作流自己完成归档。旧备份仍可通过 [长期恢复指南](xiaomi-17-pro-os4-lkg-release-archive.md) 下载核验，不能跨 OTA 乱刷。
+[旧 R62 复现](../.github/workflows/xiaomi-sm8850-os4-lkg.yml)和[旧 R62 长期归档](../.github/workflows/xiaomi-sm8850-os4-archive-lkg-release.yml)是兼容历史 OS4.0.5 / Gen4 的后台接力组件。**正常使用新 OTA LKG 不要运行它们**；现在的新版 LKG 由统一晋升工作流自己完成归档。旧备份仍可通过 [长期恢复指南](xiaomi-17-pro-os4-lkg-release-archive.md) 下载核验，不能跨 OTA 乱刷。
 
 更多操作参见 [OTA 升级与采集](xiaomi-17-pro-os4-firmware-upgrade-stock-input-guide.md)；需要检查每条后台工作流用途时看 [工作流清单](pandora-workflows-2026-11-23.md)。技术审计与异常恢复证据另见 [V2 最终审计](pandora-ota-v2-final-audit-2026-11-23.md)。

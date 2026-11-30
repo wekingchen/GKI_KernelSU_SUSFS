@@ -1,17 +1,12 @@
-# K50 Pro DroidSpaces 隔离实验
+# K50 Pro DroidSpaces 全功能：验收与历史实验记录
 
-范围：Android 12 / 5.10，仅 experiment/k50pro-droidspaces-full，必须启用 DroidSpaces；不修改上游共用工作流，不自动晋升，不发布 Release。
+**2026-11-30 最终状态：r2 已通过用户真机全部验收，正式工程化已合入 dev（PR #166）。** 日常使用[本仓隔离修复版](generic-custom-build-fork.md)；实验分支已退役，不再按下文的历史探针操作。新构建仍需独立验证，不能把 r2 真机结论转移到新 Image。
 
-当前阶段：joint-probe。第五轮 Run 46343600493 完成，CFS sidecar 已消除 54 个 CRC 差异，7171 个导出全部一致。
+关键约束：matisse / Android 12 5.10.209-android12-9；PIDs 复用 net_prio 槽，CFS sidecar 保持 OEM 布局，MACVLAN 独立开启；不得扩散至其他机型。fastboot boot 在该机实测不支持。正式 AnyKernel3 安装前须备份实际活动 boot，并使用对应系统与槽位恢复。旧探针只供追溯，不能视为当前菜单。
 
-模式文件 k50pro-droidspaces-mode：
-- baseline：不增加配置，保存真实配置和 Module.symvers。
-- macvlan：仅增加 CONFIG_MACVLAN=y。
-- pids-probe / cpu-probe / full-probe：直接配置实验，仅编译取证，上传证据后阻止打包；不是可刷机方案，也不是 OS4 KMI 槽位移植。
-  
-对比相同源码及组件版本的 baseline / probe 的导出符号 CRC、原厂模块依赖及结构布局，再决定是否移植 net_prio 槽位方案或处理 CPU 调度器布局。必须核查 net_prio 实际使用情况。不能以 /proc/config.gz（现有工作流存在 stock config 伪装）代替实际构建配置。保留 K50 Pro 既有稳定包，最后实机验证三项运行能力及 Wi-Fi、通信、Root。
+## 历史实验阶段（已经结束）
 
-现阶段未验证厂商模块 ABI、未解决 PIDs 和 CPU KMI 兼容、未合并 dev。
+原 joint-probe 第五轮 Run 46343600493 消除 54 个 CRC 差异，7171 个导出一致；当时未完成真机/合入，后续验收见本文末尾。历史模式 baseline、macvlan、pids-probe、cpu-probe、full-probe 仅供理解故障收敛，不是现行构建入口。
 
 ## 自动实验入口
 
