@@ -1,5 +1,7 @@
 # OS4 全链路审计：第一至第三阶段整改
 
+> **历史证据（非现行任务清单）。** 下文状态和操作仅对应记录日期及当时的源码、设备和 OTA。最新状态请先看 [开发交接](ai-development-handoff.md) 和 [现行入口](pandora-os4-guide.md)。保留原始 Run、哈希及失败原因，不把旧结论套到新 OTA。
+
 适用 `wekingchen/GKI_KernelSU_SUSFS` 的 `dev`，2026-11-02。App 版本 0.13.0-dev / versionCode 24；保留 0.12.2 的完整 JSON 读取修复和原固定签名。这里记录实现及恢复操作，不代表真实新 OTA 已完成真机验收。
 
 ## 第一阶段：隔离门禁与实际内核版本

@@ -1,6 +1,6 @@
 # Pandora OTA 助手：当前使用说明
 
-当前开发版本 **0.16.3-dev**（versionCode 40）。仓库默认分支 dev，设备 Xiaomi 17 Pro / pandora。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
+当前开发版本 **0.16.3-dev**（versionCode 40）。仓库默认分支 dev，设备 Xiaomi 17 Pro / pandora。开发接手见 [AI 开发交接](../../docs/ai-development-handoff.md)。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
 
 App 的范围：重启前目标槽四镜像本地只读备份、重启后的常规 OTA 只读采集、GitHub 上传与接收跟踪、在手机填写原真机反馈工作流，以及仅在 ABI 阻断时按需执行的引导式只读诊断补采。电脑负责 fastboot boot；App 不执行 fastboot/flash、重启、切 slot 或分区写入，也不会自动晋升 LKG。
 
@@ -163,3 +163,5 @@ HTTP User-Agent 的版本字段直接取构建生成的 `BuildConfig.VERSION_NAM
 
 ### 0.14.4-dev
 修复 Gen8 已成功晋升但可信阶段仍失败的精确来源判断：仅接受本轮经过正式晋升的 #43 自动构建，要求当前固定 OTA SHA、Gen8 原始归档及其指纹一致。不放行任何其他自动构建；后续 OTA 必须重新验证。
+
+截至 2026-11-30，当前设备稳定归档为 Gen8（OS4.0.8）；本 App 0.16.3-dev 的代码、签名 APK 与模拟器验证不等于下一次真实 OTA 完整验收。日常使用工作台的「本次 OTA」作为主入口，历史界面仅供追溯。

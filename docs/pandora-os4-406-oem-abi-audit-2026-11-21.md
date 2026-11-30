@@ -1,5 +1,7 @@
 # Xiaomi 17 Pro · OS4.0.6.0 OEM ABI 实机审计（2026-11-21）
 
+> **历史证据（非现行任务清单）。** 下文状态和操作仅对应记录日期及当时的源码、设备和 OTA。最新状态请先看 [开发交接](ai-development-handoff.md) 和 [现行入口](pandora-os4-guide.md)。保留原始 Run、哈希及失败原因，不把旧结论套到新 OTA。
+
 ## 设备与来源
 
 - 设备 pandora，系统 `OS4.0.6.0.XBLCNXM`、Android 17、Slot B。

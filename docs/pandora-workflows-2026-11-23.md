@@ -1,4 +1,4 @@
-# 本仓库工作流怎么用（2026-11-23）
+# 本仓库工作流怎么用（2026-11-30 核对）
 
 > 先说结论：**日常主要点两个按钮——「小米 17 Pro OS4 / 自定义内核」和「晋升真机稳定内核为 LKG」**。新系统升级先用手机上的 OTA 助手；其他大多数流程由 GitHub 自动运行，平时不用手动点。当前稳定版以 [指针](../.github/config/ota-lkg-current.json) 为准。
 
@@ -43,7 +43,7 @@
 | [OTA 助手 APK / 固定签名](../.github/workflows/pandora-os4-ota-companion-apk.yml) | 确保升级安装不换签名、原来数据还能保留 |
 | [OTA 助手模拟器](../.github/workflows/pandora-os4-ota-companion-emulator.yml) | 检查按钮、页面、诊断草稿恢复与异常处理；**不等于已经真机验证** |
 | [手机 OTA 接收契约](../.github/workflows/pandora-os4-ota-mobile-intake-contract-tests.yml) | 防止文件/来源/SHA 校验被后续修改弄坏 |
-| [OS4.0.6 兼容构建回归](../.github/workflows/pandora-os4-compat-custom-build-route-tests.yml) | 防止 EEXIST、运行时模块选择、构建和 LKG 晋升误放行 |
+| [OS4 EEXIST 与自定义构建回归](../.github/workflows/pandora-os4-compat-custom-build-route-tests.yml) | 防止 EEXIST、运行时模块选择、构建、NoMount 历史计数和 LKG 晋升误放行 |
 | [历史 OEM ABI 真实阻断回放](../.github/workflows/pandora-os4-ota-v2-evidence-replay.yml) | 用独立冻结的 OS4.0.6 原始采集包重跑旧案例，必须仍是 `BLOCKED` |
 | [SUSFS 源码兼容验证](../.github/workflows/pandora-os4-susfs-priority-upstream-check.yml) | 核对已知 SUSFS 源码布局及辅助函数兼容修补，防止上游改变后编译出错；属专项回归，不是新 OTA 工作流 |
 | [上游文件隔离门禁](../.github/workflows/xiaomi-upstream-isolation-guard.yml) | 保护上游共有文件不被本仓的 pandora 改动覆盖 |
@@ -55,13 +55,14 @@
 | --- | --- |
 | [K50 Pro 自定义隔离修复版](../.github/workflows/kernel-custom-fork.yml) | K50 Pro 日常编译，保留自己验证有效的兼容补丁 |
 | [隔离版构建组件](../.github/workflows/build-fork-custom.yml)、[管理器组件](../.github/workflows/get-manager-fork.yml) | 被 K50 Pro 入口调用，**不是单独操作入口** |
+| [K50 Pro DroidSpaces 全功能专用组件](../.github/workflows/k50pro-droidspaces-full.yml) | 由隔离版按已确认配置调用，执行专用 CPU/PIDs/Macvlan 及 ABI/布局/安装包门禁；不作为其他机型入口 |
 | [K50 Pro 自动跟进上游](../.github/workflows/generic-custom-auto-sync.yml) | 上游代码有变化时才验证并同步隔离版，不强制切回上游原版 |
 | [K50 Pro 隔离守卫](../.github/workflows/generic-custom-fork-guard.yml) | 保证补丁和构建入口不会在同步中被覆盖 |
 | [上游原件完整同步](../.github/workflows/upstream-exact-auto-sync.yml) | 将上游文件原样同步，任何不兼容先拦住；不发布小米 17 Pro 稳定内核 |
 
 ## 哪些东西不该再当成现行操作方法
 
-- **OS3 / Gold / 6.12.23 的实验路线**：已经退出当前系统；旧结论只作为历史证据，不能刷到 OS4.0.6。
+- **OS3 / Gold / 6.12.23 的实验路线**：已经退出当前系统；旧结论只作为历史证据，不能刷到 OS4 或其他 OTA。
 - **R62 的 Gen4 和 OS4.0.6 的 Gen5 至 Gen7**：作为各自版本的历史稳定快照留档。保留旧 Release 是为了核对与恢复，不表示要重新跑旧实验。
 - **历史 ABI 回放**：测试“当初应该阻断的输入仍被阻断”，**不是**为新 OTA 申请兼容放行。
 - **上游原版 `emergency-cleanup.yml` 和 `susfs-probe.yml`**：属于必须原样同步的上游文件，并不是本仓新建的日常入口。Emergency Cleanup 的 Critical 选项会删除 Release 附件。

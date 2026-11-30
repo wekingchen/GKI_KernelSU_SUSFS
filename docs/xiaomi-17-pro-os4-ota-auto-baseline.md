@@ -1,6 +1,6 @@
 # 小米 17 Pro OS4：OTA 自动化、手机反馈与开发基线
 
-核对日期：2026-11-23。当前入口见 [功能与文档索引](pandora-os4-guide.md)，实际操作见 [OTA 指南](xiaomi-17-pro-os4-firmware-upgrade-stock-input-guide.md)。
+核对日期：2026-11-30。当前入口见 [功能与文档索引](pandora-os4-guide.md)，实际操作见 [OTA 指南](xiaomi-17-pro-os4-firmware-upgrade-stock-input-guide.md)。
 
 ## 手机接收与候选构建是两条接力
 
@@ -48,7 +48,7 @@ AUDIT_OR_INPUT_BLOCKED_REQUIRES_MANUAL_REVIEW 表示来源/审计信息不足，
 都不允许生成待测 boot；STATIC_ABI_PASS_REQUIRES_REAL_DEVICE_TEST
 只开放旧有未验证 fastboot boot 候选，不等于持久安装和 LKG。
 诊断失败或与原始 checker 矛盾时，流程继续 fail-closed。详见
-[Pandora OTA V2 诊断与真实证据回放](pandora-ota-v2-real-evidence-replay.md)。当前 OTA 助手 0.14.1-dev 工作台提供来源绑定的阶段快照卡，可按需刷新候选、ABI、待测和后续基线/自定义/LKG 状态；不是逐秒编译进度。
+[Pandora OTA V2 诊断与真实证据回放](pandora-ota-v2-real-evidence-replay.md)。当前 OTA 助手 0.16.3-dev 工作台提供来源绑定的阶段快照卡，可按需刷新候选、ABI、待测和后续基线/自定义/LKG 状态；不是逐秒编译进度。
 
 ## 电脑临时启动，手机提交原表单
 
@@ -71,8 +71,10 @@ AUDIT_OR_INPUT_BLOCKED_REQUIRES_MANUAL_REVIEW 表示来源/审计信息不足，
 
 后续仍从同一自定义入口拿到同次 Image 的待测 IMG 与 `OTA_CUSTOM_UNVERIFIED` AnyKernel3，不需要再回报一次测试结果才能取得 ZIP。真正稳定使用后，另由用户在[唯一 LKG 晋升入口](xiaomi-17-pro-os4-cross-ota-lkg.md)确认；App 的测试通过不会自动晋升 LKG。
 
-当前正式稳定指针为 **OS4.0.6 Gen 7**：同 OTA 的独立自定义来源 Run 45124613997 经用户实际确认、严格复现与完整资产校验后晋升，公开归档 `pandora-os4-lkg-gen7`。历史 Gen6 基于原始 Run #37 的 fastboot boot、exact runtime-selected OEM 门禁及两次持久重启，仍作为同版本前代证明保留。早期静态 OEM 检查被 Rust Binder/同名模块来源正确阻断；V2 诊断与采集任务**只用于补证**，不能代替每次新 OTA 的实际兼容证明。
+历史 **OS4.0.6 Gen 7**：同 OTA 的独立自定义来源 Run 45124613997 经用户实际确认、严格复现与完整资产校验后晋升，公开归档 `pandora-os4-lkg-gen7`。历史 Gen6 基于原始 Run #37 的 fastboot boot、exact runtime-selected OEM 门禁及两次持久重启，仍作为同版本前代证明保留。早期静态 OEM 检查被 Rust Binder/同名模块来源正确阻断；V2 诊断与采集任务**只用于补证**，不能代替每次新 OTA 的实际兼容证明。
 
 ## 过期与中断恢复
 
 候选附件过期可从同一自动候选入口填写 recovery_build / recovery_input_sha / recovery_manifest_sha，恢复永久归档原字节并重新执行 OEM ABI 门禁。固定输入替换中断可使用独立事务审计/恢复入口；只处理绑定的资产 ID，不能批量删附件。详细参数、状态及验证边界见 [前三阶段整改](pandora-os4-audit-stages-2026-11-02.md)。
+
+截至 2026-11-30，当前正式 LKG 为 OS4.0.8 Gen8；开发指针仍是同 OTA 的 EEXIST 兼容开发基线，与真机稳定指针分开维护。#43 原始包两次持久重启证据见 [Gen8 验收](pandora-os4-408-run43-persistent-validation.md)，同 OTA 自定义持久包门禁见 [Gen8 后续构建](pandora-os4-408-gen8-custom-route.md)。

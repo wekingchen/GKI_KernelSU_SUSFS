@@ -1,5 +1,7 @@
 # 2026-11-02 文档、帮助及开发历史维护
 
+> **历史证据（非现行任务清单）。** 下文状态和操作仅对应记录日期及当时的源码、设备和 OTA。最新状态请先看 [开发交接](ai-development-handoff.md) 和 [现行入口](pandora-os4-guide.md)。保留原始 Run、哈希及失败原因，不把旧结论套到新 OTA。
+
 ## 执行结果（已完成）
 
 [PR #72](https://github.com/wekingchen/GKI_KernelSU_SUSFS/pull/72) 已合入 dev；[维护审计 Run 41336164588](https://github.com/wekingchen/GKI_KernelSU_SUSFS/actions/runs/41336164588) 结论 success。实际删除三条已合并开发分支、72 条冗余运行，执行前不存在的目标为 0；59 条保护记录全部复查可读，Release 资产及 LKG 指针未变，临时维护分支已自行删除。
