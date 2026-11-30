@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Device-locked experimental AK3, using the previously tested installer."""
+"""Device-specific AK3 with active-slot and KMI guards."""
 import argparse
 import hashlib
 import json
@@ -17,9 +17,9 @@ def require(value, message):
     if not value:
         raise ValueError(message)
 
-INSTALL = r"""### K50 Pro DroidSpaces Full -- current boot_b only
+INSTALL = r"""### K50 Pro DroidSpaces Full -- active boot slot only
 properties() { '
-kernel.string=K50 Pro DroidSpaces Full (matisse, OS2.0.6.0.ULKCNXM, boot_b only)
+kernel.string=K50 Pro DroidSpaces Full (matisse, active boot slot)
 do.devicecheck=1
 do.modules=0
 do.systemless=0
@@ -31,38 +31,57 @@ device.name2=
 device.name3=
 device.name4=
 device.name5=
-supported.versions=14
+supported.versions=
 supported.patchlevels=
 supported.vendorpatchlevels=
 keycheck.timeout=10
 '; }
-block=/dev/block/by-name/boot_b
-is_slot_device=0
+block=boot
+is_slot_device=1
+slot_select=active
 ramdisk_compression=auto
 patch_vbmeta_flag=0
 no_magisk_check=1
 
 . tools/ak3-core.sh
 
-# AK3 launchers can set BOOTMODE=false or omit it even in live Android.
-# Check real Android boot completion instead; recovery must not pass.
-ui_print "Checking live Android state..."
+# AK3 launchers may not export BOOTMODE; use actual Android state.
+ui_print "Checking live Android and active boot target..."
 [ "$(getprop sys.boot_completed)" = 1 ] || abort "Android is not fully booted."
-case "$(getprop init.svc.zygote):$(getprop init.svc.zygote_secondary)" in
-    running:*|*:running) ;;
-    *) abort "Android zygote service is not running." ;;
+case "$AKHOME" in
+    /postinstall|/postinstall/*) abort "OTA postinstall mode is not supported." ;;
 esac
-[ -d /data/adb ] || abort "Android root data directory is unavailable."
-[ ! -d /postinstall/tmp ] || abort "OTA postinstall environment is not supported."
-ui_print "Live Android state verified."
-[ "$(getprop ro.product.device)" = matisse ] || abort "Wrong device."
-[ "$(getprop ro.mi.os.version.incremental)" = OS2.0.6.0.ULKCNXM ] || abort "Wrong OS version."
-[ "$(getprop ro.build.version.release)" = 14 ] || abort "Wrong Android version."
-[ "$(getprop ro.boot.slot_suffix)" = _b ] || abort "Wrong active slot."
-[ "$(uname -r)" = 5.10.209-android12-9-gf0826289c516 ] || abort "Wrong running kernel."
-[ "$(readlink -f "$BLOCK")" = "$(readlink -f /dev/block/by-name/boot_b)" ] || abort "Wrong boot target."
-[ "$(readlink -f "$BLOCK")" = /dev/block/sdc72 ] || abort "Unexpected partition mapping."
-[ "$(blockdev --getsize64 "$BLOCK")" = 67108864 ] || abort "Wrong partition size."
+[ "$(getprop ro.product.device)" = matisse ] || abort "Wrong device: matisse required."
+release=$(uname -r)
+case "$release" in
+    5.10.209-android12-9|5.10.209-android12-9-*|5.10.209-android12-9+*) ;;
+    *) abort "Wrong kernel baseline: 5.10.209-android12-9 required." ;;
+esac
+slot=$(getprop ro.boot.slot_suffix)
+if [ -z "$slot" ]; then
+    case "$(getprop ro.boot.slot)" in a) slot=_a ;; b) slot=_b ;; esac
+fi
+case "$slot" in _a|_b) ;; *) abort "Cannot determine active A/B slot." ;; esac
+target=""
+for directory in /dev/block/by-name /dev/block/bootdevice/by-name; do
+    if [ -b "$directory/boot$slot" ]; then
+        target=$(readlink -f "$directory/boot$slot") || abort "Cannot resolve active boot."
+        break
+    fi
+done
+[ -n "$target" ] && [ -b "$BLOCK" ] || abort "Active boot partition unavailable."
+actual=$(readlink -f "$BLOCK") || abort "Cannot resolve installer target."
+[ "$actual" = "$target" ] || abort "Installer target does not match active boot slot."
+partition_size=$(blockdev --getsize64 "$BLOCK") || abort "Cannot read partition size."
+case "$partition_size" in ''|*[!0-9]*) abort "Invalid boot partition size." ;; esac
+[ "$partition_size" -gt 0 ] || abort "Invalid boot partition size."
+rom=$(getprop ro.mi.os.version.incremental)
+android=$(getprop ro.build.version.release)
+if [ "$rom" != OS2.0.6.0.ULKCNXM ] || [ "$android" != 14 ] || [ "$release" != 5.10.209-android12-9-gf0826289c516 ]; then
+    ui_print "WARNING: ROM/release differs from the real-device validated combination."
+    ui_print "Matching kernel baseline is not proof of OEM module compatibility. Keep a current boot backup."
+fi
+ui_print "Target: boot$slot ($partition_size bytes)"
 check_hash() {
     local line
     line=$(sha256sum "$1") || abort "Cannot hash $1"
@@ -71,20 +90,22 @@ check_hash() {
 original_hash=$(sha256sum "$BLOCK") || abort "Cannot hash existing boot."
 original_hash="@@{original_hash%% *}"
 check_hash "$AKHOME/Image" @IMAGE_SHA@
-ui_print "Verified matisse OS2.0.6.0, current boot_b and payload."
+ui_print "Verified matisse, active boot$slot and payload."
 split_boot
+[ "$(wc -c < "$BOOTIMG")" = "$partition_size" ] || abort "Boot dump size mismatch."
 check_hash "$BOOTIMG" "$original_hash"
+check_hash "$BLOCK" "$original_hash"
 # Single partition only; keep existing ramdisk, no overlays.
 flash_boot
-sync || abort "Sync failed; restore the verified boot_b backup before reboot."
+sync || abort "Sync failed; restore the verified active boot backup before reboot."
 [ -s "$AKHOME/boot-new.img" ] || abort "Missing repacked boot; restore backup before reboot."
 new_size=$(wc -c < "$AKHOME/boot-new.img") || abort "Cannot measure repacked boot."
 new_hash=$(sha256sum "$AKHOME/boot-new.img") || abort "Cannot hash repacked boot."
 readback=$(head -c "$new_size" "$BLOCK" | sha256sum) || abort "Cannot verify written boot; restore backup before reboot."
 [ "@@{readback%% *}" = "@@{new_hash%% *}" ] || abort "Boot readback mismatch; restore backup before reboot."
 ui_print "Boot readback verified."
-ui_print "K50 Pro experiment installed on boot_b only."
-ui_print "Keep original boot_b backup available for fastboot rollback."
+ui_print "K50 Pro installed on active boot$slot only."
+ui_print "Keep the pre-install boot$slot backup available for fastboot rollback."
 """.replace("@@{", "$"+"{")
 
 def main():

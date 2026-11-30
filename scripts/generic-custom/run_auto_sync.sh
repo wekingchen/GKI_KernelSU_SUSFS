@@ -145,7 +145,7 @@ mapfile -t KERNEL_JOB_IDS < <(jq -r '[.jobs[] | select(.name | contains("5.10.20
 [[ "${#KERNEL_JOB_IDS[@]}" == 2 ]] || exit 1
 for KERNEL_JOB_ID in "${KERNEL_JOB_IDS[@]}"; do
   [[ "$KERNEL_JOB_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
-  gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$KERNEL_JOB_ID/logs" > "$WORK/kernel-build.log"
+  gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$KERNEL_JOB_ID/logs" > "$WORK/kernel-build.log"
   [[ -s "$WORK/kernel-build.log" ]] || exit 1
   python3 scripts/generic-custom/verify_fork_build_log.py "$WORK/kernel-build.log"
 done

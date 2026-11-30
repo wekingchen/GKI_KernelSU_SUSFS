@@ -1,13 +1,6 @@
 name: K50 Pro / DroidSpaces 全功能构建与 ABI 门禁
 on:
   workflow_call:
-  push:
-    branches:
-      - fix/generic-custom-k50pro-full
-    paths:
-      - ".github/workflows/k50pro-droidspaces-full.yml"
-      - ".github/workflows/build-fork-custom.yml"
-      - "scripts/generic-custom/k50pro-*"
 permissions:
   contents: write
   actions: write
@@ -111,7 +104,7 @@ jobs:
           mapfile -t ids < <(jq -r '.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) | select(.conclusion=="success") | .id' jobs.json)
           [[ "${#ids[@]}" == 2 ]] || { echo "::error::两个内核构建日志未齐全"; exit 1; }
           for id in "${ids[@]}"; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "abi-report/build-$id.log"
+            gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "abi-report/build-$id.log"
             python3 scripts/generic-custom/verify_fork_build_log.py "abi-report/build-$id.log"
             rm "abi-report/build-$id.log"
           done
