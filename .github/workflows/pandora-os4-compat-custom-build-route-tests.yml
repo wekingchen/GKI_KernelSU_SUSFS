@@ -12,6 +12,9 @@ on:
       - ".github/workflows/xiaomi-sm8850-os4-promote-lkg.yml"
       - ".github/workflows/pandora-os4-compat-custom-build-route-tests.yml"
       - "scripts/xiaomi-os4/build-r62-features.sh"
+      - "scripts/xiaomi-os4/test_nomount_history.py"
+      - "scripts/xiaomi-os4/promote-custom-run-to-lkg.py"
+      - ".github/workflows/xiaomi-sm8850-os4-lkg.yml"
       - "scripts/xiaomi-os4/ota-development-pointer.py"
       - "scripts/xiaomi-os4/prepare-pandora-406-eexist-compat-baseline.py"
       - "scripts/xiaomi-os4/repack-fastboot-boot-v4-from-fixture.py"
@@ -109,6 +112,7 @@ jobs:
           python3 scripts/xiaomi-os4/test_runtime_selected_oem_gate.py -v
           python3 scripts/xiaomi-os4/test_pandora_406_persistent_equivalent_boot.py -v
           python3 scripts/xiaomi-os4/test_lkg_promotion_routes.py -v
+          python3 scripts/xiaomi-os4/test_nomount_history.py -v
           python3 scripts/xiaomi-os4/test_ota408_promotion_proof.py -v
           python3 scripts/xiaomi-os4/test_cross_ota_lkg.py -v
           python3 scripts/xiaomi-os4/test_lkg_dev_advance.py -v

@@ -224,6 +224,7 @@ jobs:
           export XIAOMI_OS4_ROOT_MODE="$LKG_ROOT_MODE"
           export XIAOMI_OS4_SUSFS_EXTRA_FEATURES="$LKG_SUSFS_EXTRA_FEATURES"
           export XIAOMI_OS4_USE_NOMOUNT="$LKG_USE_NOMOUNT"
+          export XIAOMI_OS4_NOMOUNT_HISTORY_MODE="${LKG_NOMOUNT_HISTORY_MODE:-shallow}"
           export XIAOMI_OS4_DROIDSPACES="$LKG_DROIDSPACES"
           export XIAOMI_OS4_USE_NTSYNC="$LKG_USE_NTSYNC"
           export XIAOMI_OS4_USE_BBG="$LKG_USE_BBG"
@@ -260,6 +261,10 @@ jobs:
           grep -qx "BAKASU_COMMIT=$LKG_BAKASU_COMMIT" "$RES/build-metadata.txt"
           grep -qx "SUSFS_COMMIT=$LKG_SUSFS_COMMIT" "$RES/build-metadata.txt"
           grep -qx "NOMOUNT_COMMIT=$LKG_NOMOUNT_COMMIT" "$RES/build-metadata.txt"
+          if [[ "$LKG_USE_NOMOUNT" == "1" ]]; then
+            grep -qx "NOMOUNT_HISTORY_MODE=${LKG_NOMOUNT_HISTORY_MODE:-shallow}" "$RES/build-metadata.txt"
+            grep -qx "NOMOUNT_COMMIT_COUNT=${LKG_NOMOUNT_COMMIT_COUNT:-1}" "$RES/build-metadata.txt"
+          fi
           grep -qx "DROIDSPACES_COMMIT=$LKG_DROIDSPACES_COMMIT" "$RES/build-metadata.txt"
 
           if [[ "$LKG_USE_NTSYNC" == "1" || "$LKG_USE_BBG" == "1" || "$LKG_USE_REKERNEL" == "1" ]]; then

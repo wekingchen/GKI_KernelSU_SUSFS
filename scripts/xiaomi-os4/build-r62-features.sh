@@ -247,6 +247,8 @@ fi
 SUSFS_SHA="N/A"
 BAKASU_SHA="N/A"
 NOMOUNT_SHA="N/A"
+NOMOUNT_HISTORY_MODE="N/A"
+NOMOUNT_COMMIT_COUNT="N/A"
 DROIDSPACES_SHA="N/A"
 [[ "$USE_SUSFS" != "1" ]] || SUSFS_SHA="${OS4_SUSFS_COMMIT:?missing OS4_SUSFS_COMMIT}"
 [[ "$USE_BAKASU" != "1" ]] || BAKASU_SHA="${OS4_BAKASU_COMMIT:?missing OS4_BAKASU_COMMIT}"
@@ -255,12 +257,17 @@ DROIDSPACES_SHA="N/A"
 
 checkout_locked() {
   local url="$1" ref="$2" kind="$3" sha="$4" dir="$5"
+  local actual
+  local -a fetch_depth=(--depth=1)
+  if [[ "${6:-shallow}" == "full" ]]; then
+    fetch_depth=()
+  fi
   git init -q "$dir"
   git -C "$dir" remote add origin "$url"
-  if ! git -C "$dir" fetch -q --depth=1 origin "$sha"; then
+  if ! git -C "$dir" fetch -q "${fetch_depth[@]}" origin "$sha"; then
     case "$kind" in
-      branch) git -C "$dir" fetch -q --depth=1 origin "refs/heads/$ref" ;;
-      tag) git -C "$dir" fetch -q --depth=1 origin "refs/tags/$ref" ;;
+      branch) git -C "$dir" fetch -q "${fetch_depth[@]}" origin "refs/heads/$ref" ;;
+      tag) git -C "$dir" fetch -q "${fetch_depth[@]}" origin "refs/tags/$ref" ;;
       *) echo "::error::unsupported upstream ref kind: $kind"; exit 1 ;;
     esac
   fi
@@ -280,7 +287,31 @@ if [[ "$USE_BAKASU" == "1" ]]; then
   checkout_locked "$OS4_BAKASU_REPO" "$OS4_BAKASU_REF" "$OS4_BAKASU_REF_KIND" "$BAKASU_SHA" "$STAGE/bakasu"
 fi
 if [[ "$USE_NOMOUNT" == "1" ]]; then
-  checkout_locked "$OS4_NOMOUNT_REPO" "$OS4_NOMOUNT_REF" "$OS4_NOMOUNT_REF_KIND" "$NOMOUNT_SHA" "$SRC/NoMount"
+  # NoMount embeds git rev-list --count HEAD in its kernel version.
+  # Only an explicit legacy LKG replay may retain the historical shallow count.
+  NOMOUNT_HISTORY_MODE="${XIAOMI_OS4_NOMOUNT_HISTORY_MODE:-full}"
+  case "$NOMOUNT_HISTORY_MODE" in
+    full|shallow) ;;
+    *) echo "::error::Invalid NoMount history mode: $NOMOUNT_HISTORY_MODE"; exit 1 ;;
+  esac
+  if [[ "$NOMOUNT_HISTORY_MODE" == "shallow" ]]; then
+    [[ "$NEW_OTA_MODE" == "0" && "$EXACT_LKG_SELECTION" == "1" &&
+       "$NOMOUNT_SHA" == "$LKG_NOMOUNT_COMMIT" &&
+       "${LKG_NOMOUNT_HISTORY_MODE:-shallow}" == "shallow" ]] || {
+      echo "::error::Shallow NoMount history is reserved for exact legacy LKG replay"; exit 1;
+    }
+  fi
+  checkout_locked "$OS4_NOMOUNT_REPO" "$OS4_NOMOUNT_REF" "$OS4_NOMOUNT_REF_KIND" "$NOMOUNT_SHA" "$SRC/NoMount" "$NOMOUNT_HISTORY_MODE"
+  if [[ "$NOMOUNT_HISTORY_MODE" == "full" ]]; then
+    [[ "$(git -C "$SRC/NoMount" rev-parse --is-shallow-repository)" == "false" ]] || {
+      echo "::error::NoMount checkout has incomplete history"; exit 1;
+    }
+  fi
+  NOMOUNT_COMMIT_COUNT="$(git -C "$SRC/NoMount" rev-list --count HEAD)"
+  [[ "$NOMOUNT_COMMIT_COUNT" =~ ^[1-9][0-9]*$ ]] || {
+    echo "::error::Invalid NoMount commit count"; exit 1;
+  }
+  echo "[OS4] NoMount $OS4_NOMOUNT_REF @ $NOMOUNT_SHA: $NOMOUNT_COMMIT_COUNT commits ($NOMOUNT_HISTORY_MODE)"
 fi
 if [[ "$DROIDSPACES_CORE_NAMESPACES" == "1" ]]; then
   checkout_locked "$OS4_DROIDSPACES_REPO" "$OS4_DROIDSPACES_REF" "$OS4_DROIDSPACES_REF_KIND" "$DROIDSPACES_SHA" "$STAGE/droidspaces"
@@ -306,6 +337,11 @@ mark_component_change() {
 [[ "$USE_BBG" != "1" ]] || mark_component_change BBG "$OS4_BBG_COMMIT" "$LKG_BBG_COMMIT"
 [[ "$USE_REKERNEL" != "1" ]] || mark_component_change REKERNEL "$OS4_REKERNEL_COMMIT" "$LKG_REKERNEL_COMMIT"
 
+if [[ "$USE_NOMOUNT" == "1" && "$EXACT_LKG_SELECTION" == "1" &&
+      "$NOMOUNT_HISTORY_MODE" != "${LKG_NOMOUNT_HISTORY_MODE:-shallow}" ]]; then
+  EXACT_LKG_SELECTION=0
+  echo "::notice::NoMount history mode differs from LKG; build is a new unverified candidate"
+fi
 if [[ "$UPSTREAM_IDENTITY_MATCH_LKG" != "1" && "$EXACT_LKG_SELECTION" == "1" ]]; then
   EXACT_LKG_SELECTION=0
   echo "::warning::功能组合与 LKG 相同，但上游稳定版本已更新；继续构建最新版并标记 CUSTOM-UNVERIFIED"
@@ -972,6 +1008,8 @@ zstd -T2 -q -6 -f "$OUT/vmlinux" -o "$RESULT/vmlinux.zst"
   echo "BAKASU_VALIDATED_REFERENCE=$LKG_BAKASU_COMMIT"
   echo "BAKASU_KERNEL_TREE_EQUIVALENT=$BAKASU_KERNEL_TREE_EQUIVALENT"
   echo "NOMOUNT_COMMIT=$NOMOUNT_SHA"
+  echo "NOMOUNT_HISTORY_MODE=$NOMOUNT_HISTORY_MODE"
+  echo "NOMOUNT_COMMIT_COUNT=$NOMOUNT_COMMIT_COUNT"
   echo "DROIDSPACES_COMMIT=$DROIDSPACES_SHA"
   echo "SUSFS_REF_KIND=$OS4_SUSFS_REF_KIND"
   echo "SUSFS_REF=$OS4_SUSFS_BRANCH"
