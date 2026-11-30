@@ -50,12 +50,13 @@ on:
           - "enabled (开启)"
           - "patched (开启并修补，尚不支持)"
       droidspaces:
-        description: "Droidspaces 容器支持 (5.10~6.6: 槽位补丁, 6.12: 开/关)"
+        description: "DroidSpaces：678-k50pro-full 仅限 K50 Pro 5.10.209 / 2024-05 已验收组合（替代 net_prio）"
         required: false
         type: choice
         options:
           - "off"
           - "678"
+          - "678-k50pro-full"
           - "123"
           - "345"
         default: "off"
@@ -142,6 +143,8 @@ jobs:
         env:
           KERNEL_VERSION: ${{ inputs.kernel_version }}
           OS_PATCH_LEVEL: ${{ inputs.os_patch_level }}
+          K50_FULL: ${{ inputs.droidspaces == '678-k50pro-full' }}
+          K50_MATCH: ${{ inputs.kernel_version == '5.10' && inputs.os_patch_level == '2024-05' && inputs.kernelsu_variant == 'BakaSU' && inputs.ksu_mode == '关闭' && inputs.use_kpm == 'disabled (关闭)' && inputs.use_zram && inputs.use_bbg && inputs.use_rekernel && inputs.use_nomount && inputs.use_networking && inputs.cve_2026_43499_patch && !inputs.droidspaces_ntsync && !inputs.supp_op && inputs.artifact_upload_mode == '仅上传 AnyKernel3.zip' && inputs.version == '' && inputs.build_time == 'Sun Dec 01 08:10:00 UTC 2024' }}
         run: |
           python3 <<'PY'
           import json
@@ -149,6 +152,8 @@ jobs:
           import sys
           from pathlib import Path
 
+          if os.environ["K50_FULL"] == "true" and os.environ["K50_MATCH"] != "true":
+              sys.exit("K50 Pro 全功能仅支持已真机验收的 5.10 / 2024-05 / BakaSU 固定组合；请参考构建说明。")
           kernel_version = os.environ["KERNEL_VERSION"]
           os_patch_level = os.environ["OS_PATCH_LEVEL"].strip()
           android_map = {
@@ -202,6 +207,7 @@ jobs:
           PY
 
   build-custom-kernel:
+    if: inputs.droidspaces != '678-k50pro-full'
     name: "${{ needs.resolve-version.outputs.kernel_full }}-${{ needs.resolve-version.outputs.android_version }}-${{ inputs.os_patch_level }}"
     needs: resolve-version
     uses: ./.github/workflows/build-fork-custom.yml
@@ -228,6 +234,11 @@ jobs:
       droidspaces: ${{ inputs.droidspaces || 'off' }}
       droidspaces_ntsync: ${{ inputs.droidspaces_ntsync || false }}
       artifact_upload_mode: ${{ inputs.artifact_upload_mode }}
+
+  build-k50pro-full:
+    if: inputs.droidspaces == '678-k50pro-full'
+    needs: resolve-version
+    uses: ./.github/workflows/k50pro-droidspaces-full.yml
 
   get-ksu-manager:
     uses: ./.github/workflows/get-manager-fork.yml

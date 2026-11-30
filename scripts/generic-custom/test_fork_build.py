@@ -18,13 +18,10 @@ class ForkBuildChecks(unittest.TestCase):
         fork = (WF / "kernel-custom-fork.yml").read_text()
         mode = json.loads((ROOT / ".github/config/generic-custom-route.json").read_text())["mode"]
         if mode == "fork":
-            self.assertEqual(fork, upstream.replace(
-                "name: Android 内核构建-自定义",
-                "name: Android 内核构建-自定义（本仓隔离修复版）").replace(
-                "    uses: ./.github/workflows/build.yml",
-                "    uses: ./.github/workflows/build-fork-custom.yml").replace(
-                "    uses: ./.github/workflows/get-manager.yml",
-                "    uses: ./.github/workflows/get-manager-fork.yml"))
+            check = subprocess.run(["python3", str(ROOT / "scripts/generic-custom/sync_fork_custom_entry.py"), "--check"], capture_output=True, text=True)
+            self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+            self.assertIn("678-k50pro-full", fork)
+            self.assertNotIn("678-k50pro-full", upstream)
         # Once native upstream has been restored, its menu may evolve
         # independently of the frozen emergency fallback selector.
         self.assertIn("uses: ./.github/workflows/build.yml", upstream)

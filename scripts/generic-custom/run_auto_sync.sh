@@ -95,7 +95,7 @@ gh workflow run kernel-custom-fork.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANC
   -f use_nomount="true" \
   -f use_networking="true" \
   -f cve_2026_43499_patch="true" \
-  -f droidspaces="678" \
+  -f droidspaces="678-k50pro-full" \
   -f droidspaces_ntsync="false" \
   -f supp_op="false" \
   -f artifact_upload_mode="仅上传 AnyKernel3.zip"
@@ -131,22 +131,23 @@ done
 
 JOBS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100")"
 jq -e '[.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) |
-         select(.conclusion=="success")] | length==1' <<< "$JOBS" >/dev/null
+         select(.conclusion=="success")] | length==2' <<< "$JOBS" >/dev/null
 ARTIFACTS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100")"
 jq -e '[.artifacts[] |
-       select(.name=="BakaSU_kernel-android12-5.10-209-AnyKernel3" and
+       select(.name=="K50Pro-DroidSpaces-Full-AnyKernel3" and
               .expired==false and .size_in_bytes>5000000)] | length==1' \
        <<< "$ARTIFACTS" >/dev/null
 
 # The successful build status alone is insufficient: upstream once soft-failed
 # BBG host genheaders, and can silently skip the Stock Config compatibility path.
-KERNEL_JOB_ID="$(jq -er '[.jobs[] |
-  select(.name | contains("5.10.209-android12-2024-05-BakaSU")) |
-  select(.conclusion=="success")] | if length==1 then .[0].id else empty end' <<< "$JOBS")"
-[[ "$KERNEL_JOB_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
-gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$KERNEL_JOB_ID/logs" > "$WORK/kernel-build.log"
-[[ -s "$WORK/kernel-build.log" ]] || { echo "::error::缺少完整内核编译日志"; exit 1; }
-python3 scripts/generic-custom/verify_fork_build_log.py "$WORK/kernel-build.log"
+mapfile -t KERNEL_JOB_IDS < <(jq -r '[.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) | select(.conclusion=="success")] | .[].id' <<< "$JOBS")
+[[ "${#KERNEL_JOB_IDS[@]}" == 2 ]] || exit 1
+for KERNEL_JOB_ID in "${KERNEL_JOB_IDS[@]}"; do
+  [[ "$KERNEL_JOB_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
+  gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$KERNEL_JOB_ID/logs" > "$WORK/kernel-build.log"
+  [[ -s "$WORK/kernel-build.log" ]] || exit 1
+  python3 scripts/generic-custom/verify_fork_build_log.py "$WORK/kernel-build.log"
+done
 
 CURRENT_DEV="$(git ls-remote origin refs/heads/dev | cut -f1)"
 [[ "$CURRENT_DEV" == "$BASE_SHA" ]] || {
