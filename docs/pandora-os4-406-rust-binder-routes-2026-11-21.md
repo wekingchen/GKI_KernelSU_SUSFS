@@ -1,5 +1,7 @@
 # pandora OS4.0.6.0：路线 A 原厂源码 / 路线 B Rust Binder 非刷机验证
 
+> **历史证据（非现行任务清单）。** 下文状态和操作仅对应记录日期及当时的源码、设备和 OTA。最新状态请先看 [开发交接](ai-development-handoff.md) 和 [现行入口](pandora-os4-guide.md)。保留原始 Run、哈希及失败原因，不把旧结论套到新 OTA。
+
 记录日期：2026-11-21。唯一目标：将 4.0.6.0 的 ABI 根因逐项收敛，**不把未验证构建标记为可刷机**。承接
 [pandora 4.0.6.0 OEM ABI 审计](pandora-os4-406-oem-abi-audit-2026-11-21.md)。
 

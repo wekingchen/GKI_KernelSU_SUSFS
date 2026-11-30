@@ -1,5 +1,7 @@
 # OS4 自定义编译 #28 · SUSFS 优先 UID 过滤器条件编译修复
 
+> **历史证据（非现行任务清单）。** 下文状态和操作仅对应记录日期及当时的源码、设备和 OTA。最新状态请先看 [开发交接](ai-development-handoff.md) 和 [现行入口](pandora-os4-guide.md)。保留原始 Run、哈希及失败原因，不把旧结论套到新 OTA。
+
 ## 触发原因
 
 - 失败运行：[OS4 自定义 #28 / 42672470251](https://github.com/wekingchen/GKI_KernelSU_SUSFS/actions/runs/42672470251)，源码基线 `ef0169001a3b981a976fe79c0a8660cde91657a5`。

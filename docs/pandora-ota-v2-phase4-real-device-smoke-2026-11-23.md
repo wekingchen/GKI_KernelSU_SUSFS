@@ -1,5 +1,7 @@
 # Pandora OTA V2 第四阶段 · 真机基础回归记录（2026-11-23）
 
+> **历史证据（非现行任务清单）。** 下文状态和操作仅对应记录日期及当时的源码、设备和 OTA。最新状态请先看 [开发交接](ai-development-handoff.md) 和 [现行入口](pandora-os4-guide.md)。保留原始 Run、哈希及失败原因，不把旧结论套到新 OTA。
+
 ## 对象与变更身份
 
 - 设备：Xiaomi 17 Pro，代号 `pandora`。
