@@ -16,11 +16,11 @@ from pathlib import Path
 NAME_OLD = "name: 内核构建流程\n"
 NAME_NEW = "name: 内核构建流程（本仓自定义隔离修复版）\n"
 TIME_OLD = "    timeout-minutes: 60\n"
-TIME_NEW = "    timeout-minutes: 360\n"
+TIME_NEW = "    timeout-minutes: ${{ inputs.k50pro_profile != '' && 90 || 360 }}\n"
 ENV_OLD = '      CCACHE_HARDLINK: "true"\n'
 ENV_NEW = ENV_OLD + '      JOBS: "2"\n      MAKEFLAGS: "-j2 -l2"\n      NINJAFLAGS: "-j2"\n'
 RETRY_OLD = "          timeout_minutes: 30\n          max_attempts: 3\n"
-RETRY_NEW = "          timeout_minutes: 120\n          max_attempts: 2\n"
+RETRY_NEW = "          timeout_minutes: ${{ inputs.k50pro_profile != '' && 55 || 120 }}\n          max_attempts: ${{ inputs.k50pro_profile != '' && 1 || 2 }}\n"
 COMPILE_ANCHOR = "      - name: 编译内核\n"
 SUSFS_OLD = '        run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh"\n'
 SUSFS_NEW = '        run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh" && bash "$GITHUB_WORKSPACE/scripts/generic-custom/susfs-compat-overlay.sh"\n'
@@ -87,7 +87,7 @@ PRIVATE_STEPS = r'''      - name: "K50 Pro DroidSpaces 专用配置"
         shell: bash
         run: |
           set -euo pipefail
-          bash "$GITHUB_WORKSPACE/scripts/generic-custom/prepare-lto-resources.sh" "${{ inputs.kernel_version }}"
+          bash "$GITHUB_WORKSPACE/scripts/generic-custom/prepare-lto-resources.sh" "${{ inputs.kernel_version }}" "${{ inputs.k50pro_profile }}"
 
 '''
 

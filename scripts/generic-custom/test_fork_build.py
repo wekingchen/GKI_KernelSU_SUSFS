@@ -47,9 +47,10 @@ class ForkBuildChecks(unittest.TestCase):
         original = (WF / "build.yml").read_text()
         fork = (WF / "build-fork-custom.yml").read_text()
         self.assertIn("    timeout-minutes:", original)
-        self.assertIn("    timeout-minutes: 360", fork)
-        self.assertIn("          timeout_minutes: 120", fork)
-        self.assertIn("          max_attempts: 2", fork)
+        self.assertIn("    timeout-minutes: ${{ inputs.k50pro_profile != '' && 90 || 360 }}", fork)
+        self.assertIn("          timeout_minutes: ${{ inputs.k50pro_profile != '' && 55 || 120 }}", fork)
+        self.assertIn("          max_attempts: ${{ inputs.k50pro_profile != '' && 1 || 2 }}", fork)
+        self.assertIn("bash \"$GITHUB_WORKSPACE/scripts/generic-custom/prepare-lto-resources.sh\" \"${{ inputs.kernel_version }}\" \"${{ inputs.k50pro_profile }}\"", fork)
         self.assertIn('      JOBS: "2"', fork)
         self.assertIn('      MAKEFLAGS: "-j2 -l2"', fork)
         self.assertIn("prepare-host-linker.sh", fork)
@@ -76,6 +77,27 @@ class ForkBuildChecks(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
                 self.assertIn(f"GKI_SWAP_PLAN_GIB={swap}", proc.stdout)
 
+    def test_k50pro_swap_and_parallelism_preserve_build_headroom(self):
+        resource = ROOT / "scripts/generic-custom/prepare-lto-resources.sh"
+        for profile in ("baseline-layout-probe", "joint-probe"):
+            for disk, swap, jobs in ((40, 0, 1), (47, 0, 1), (48, 8, 1),
+                                     (55, 8, 1), (56, 16, 1), (63, 16, 1),
+                                     (64, 24, 2), (79, 24, 2), (80, 32, 2), (106, 32, 2)):
+                with self.subTest(profile=profile, disk=disk):
+                    env = dict(os.environ, GKI_RESOURCE_DRY_RUN="1",
+                               GKI_TEST_DISK_GIB=str(disk))
+                    result = subprocess.run(["bash", str(resource), "5.10", profile],
+                                            env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertIn(f"GKI_SWAP_PLAN_GIB={swap}", result.stdout)
+                    self.assertIn(f"GKI_JOBS_PLAN={jobs}", result.stdout)
+                    if swap:
+                        self.assertGreaterEqual(disk - swap, 40)
+        env = dict(os.environ, GKI_RESOURCE_DRY_RUN="1", GKI_TEST_DISK_GIB="106")
+        for args in (("6.12", "joint-probe"), ("5.10", "invalid")):
+            self.assertNotEqual(subprocess.run(["bash", str(resource), *args],
+                                               env=env, capture_output=True).returncode, 0)
+
     def test_resource_scripts_parse_without_host_privileges(self):
         for name in ("prepare-lto-resources.sh", "monitor-lto-build.sh"):
             with self.subTest(name=name):
@@ -97,7 +119,10 @@ class ForkBuildChecks(unittest.TestCase):
                 (proc / "meminfo").write_text(
                     "MemTotal: 8192000 kB\nMemAvailable: 4096000 kB\n"
                     "SwapFree: 2048000 kB\n")
-                (proc / "vmstat").write_text("oom_kill 3\n")
+                (proc / "vmstat").write_text("oom_kill 3\npswpin 12\npswpout 34\n")
+                (proc / "stat").write_text("cpu 100 0 20 300\n")
+                (proc / "pressure").mkdir()
+                (proc / "pressure/memory").write_text("some avg10=12.34 total=1234\n")
                 if mode == "v2":
                     for name, value in {
                         "memory.current": "1234\n",
@@ -132,6 +157,9 @@ class ForkBuildChecks(unittest.TestCase):
                 self.assertIn("host_mem_total_kb=8192000", result.stdout)
                 self.assertIn("host_mem_available_kb=4096000", result.stdout)
                 self.assertIn("host_oom_kill=3", result.stdout)
+                self.assertIn("host_pswpin=12 host_pswpout=34", result.stdout)
+                self.assertIn("host_cpu_ticks=[cpu 100 0 20 300]", result.stdout)
+                self.assertIn("host_memory_psi=[some avg10=12.34 total=1234 ", result.stdout)
                 if mode == "v2":
                     self.assertIn("memory_current_bytes=1234", result.stdout)
                     self.assertIn("memory_peak_bytes=4567", result.stdout)

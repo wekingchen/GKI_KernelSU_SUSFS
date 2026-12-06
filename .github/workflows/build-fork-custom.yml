@@ -105,7 +105,7 @@ jobs:
   build-kernel:
     name: "${{ inputs.kernel_version }}.${{ inputs.sub_level }}-${{ inputs.android_version }}-${{ inputs.os_patch_level }}-${{ inputs.ksu_variant }}"
     runs-on: ubuntu-24.04
-    timeout-minutes: 360
+    timeout-minutes: ${{ inputs.k50pro_profile != '' && 90 || 360 }}
 
     env:
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
@@ -1729,15 +1729,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash "$GITHUB_WORKSPACE/scripts/generic-custom/prepare-lto-resources.sh" "${{ inputs.kernel_version }}"
+          bash "$GITHUB_WORKSPACE/scripts/generic-custom/prepare-lto-resources.sh" "${{ inputs.kernel_version }}" "${{ inputs.k50pro_profile }}"
 
       - name: 编译内核
         id: compile_kernel
         uses: nick-fields/retry@v4
         with:
           shell: bash
-          timeout_minutes: 120
-          max_attempts: 2
+          timeout_minutes: ${{ inputs.k50pro_profile != '' && 55 || 120 }}
+          max_attempts: ${{ inputs.k50pro_profile != '' && 1 || 2 }}
           retry_on: timeout
           command: |
             LOG_DIR="$GITHUB_WORKSPACE/build-logs"
