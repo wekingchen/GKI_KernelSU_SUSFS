@@ -1,7 +1,7 @@
 {
-  "private_base_blob_sha": "ec4f0ce415dd0a0fa8117f328acab3a87f65985b",
+  "private_base_blob_sha": "7da2dc5b23ddacebd5439026a088db03adbbd555",
   "schema": 1,
-  "upstream_blob_sha": "39aa48f69a0234e51a13ef7a20207609e6911520",
+  "upstream_blob_sha": "5689b1e9e89da29a45837030f889d16d0bb8fc78",
   "upstream_ref": "dev",
   "upstream_repository": "zzh20188/GKI_KernelSU_SUSFS",
   "validated_build_inputs": {
@@ -9,7 +9,7 @@
       ".github/workflows/build.yml": [
         "100644",
         "blob",
-        "39aa48f69a0234e51a13ef7a20207609e6911520"
+        "5689b1e9e89da29a45837030f889d16d0bb8fc78"
       ],
       ".github/workflows/get-manager.yml": [
         "100644",
@@ -238,6 +238,6 @@
       ]
     },
     "schema": 1,
-    "sha256": "445ae21d38b5bf1aa1ad4bc783d8064e7027b655e250619fd4a201bc508339c7"
+    "sha256": "8fd1d4a677755157d2d507d2219ae85a0e3137320cbbd15aff3bac2b3645c7c0"
   }
 }
