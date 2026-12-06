@@ -43,6 +43,16 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn("persistent_compat_enabled", source)
         self.assertIn("CUSTOM_UNVERIFIED", source)
 
+    def test_all_custom_jobs_checkout_the_exact_workflow_commit(self):
+        source = self.read("xiaomi-sm8850-os4-custom.yml")
+        self.assertNotIn("ref: dev", source)
+        self.assertEqual(source.count("uses: actions/checkout@v7"), 5)
+        self.assertEqual(source.count("ref: ${{ github.sha }}"), 5)
+        self.assertEqual(source.count("run: bash scripts/xiaomi-os4/verify-custom-build-checkout.sh"), 5)
+        guard = (ROOT / "scripts/xiaomi-os4/verify-custom-build-checkout.sh").read_text()
+        self.assertIn('[[ "$actual" == "$GITHUB_SHA" ]]', guard)
+        self.assertIn("git diff --quiet refs/remotes/origin/dev HEAD -- .github/config/", guard)
+
     def test_new_ota_artifact_never_advertised_as_lkg(self):
         source = self.read("xiaomi-sm8850-os4-custom.yml")
         self.assertIn('UNVERIFIED-AnyKernel3.zip', source)
