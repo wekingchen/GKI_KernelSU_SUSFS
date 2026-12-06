@@ -3,5 +3,241 @@
   "schema": 1,
   "upstream_blob_sha": "39aa48f69a0234e51a13ef7a20207609e6911520",
   "upstream_ref": "dev",
-  "upstream_repository": "zzh20188/GKI_KernelSU_SUSFS"
+  "upstream_repository": "zzh20188/GKI_KernelSU_SUSFS",
+  "validated_build_inputs": {
+    "entries": {
+      ".github/workflows/build.yml": [
+        "100644",
+        "blob",
+        "39aa48f69a0234e51a13ef7a20207609e6911520"
+      ],
+      ".github/workflows/get-manager.yml": [
+        "100644",
+        "blob",
+        "c883e2f5c041761e978b203add8c3aab9fb8dc08"
+      ],
+      ".github/workflows/kernel-a12-5-10.yml": [
+        "100644",
+        "blob",
+        "ce83b7613c42dc2084022267be878b9fab01de17"
+      ],
+      ".github/workflows/kernel-a13-5-15.yml": [
+        "100644",
+        "blob",
+        "dea7e759b368a89bf903290396b5588c101457e4"
+      ],
+      ".github/workflows/kernel-a14-6-1.yml": [
+        "100644",
+        "blob",
+        "91ae009bf9a83ac7cf0b684841073cd22cf00efd"
+      ],
+      ".github/workflows/kernel-a15-6-6.yml": [
+        "100644",
+        "blob",
+        "b416860fd427c9a7b3337b37831b738ea703c7e3"
+      ],
+      ".github/workflows/kernel-a16-6-12.yml": [
+        "100644",
+        "blob",
+        "256e30824f92b5c84ccb8d6f5d150f4c266251d8"
+      ],
+      ".github/workflows/kernel-custom.yml": [
+        "100644",
+        "blob",
+        "05b4d6151892c842e04ed7559e039ac1092dc29a"
+      ],
+      ".github/workflows/main.yml": [
+        "100644",
+        "blob",
+        "9b9af8ff057837a1e8d514b087c36255a91b3b64"
+      ],
+      ".github/workflows/susfs-probe.yml": [
+        "100644",
+        "blob",
+        "3d1adbbf6d30b47fb4f26a9f2494ac189ae06137"
+      ],
+      "config/SukiSU(40548).config": [
+        "100644",
+        "blob",
+        "40941bd6da4f0cc9b5f13b8c1cc91ff9249d8d98"
+      ],
+      "config/SukiSU(40726).config": [
+        "100644",
+        "blob",
+        "690e229df8c58bebc580f6f3286e7f1ffdc34da5"
+      ],
+      "config/config": [
+        "100644",
+        "blob",
+        "c9e739b870e463d35a30c1dcbffa3253140d8c24"
+      ],
+      "config/zram.config": [
+        "100644",
+        "blob",
+        "07365be333acdd28a1f28493fd35469035c6aa9c"
+      ],
+      "data/android12/5.10.json": [
+        "100644",
+        "blob",
+        "0233b3829957bb75aa0a2f2e96d9d680451c8404"
+      ],
+      "data/android13/5.15.json": [
+        "100644",
+        "blob",
+        "6f2ec66db89f41140b2629e04352321484b5133b"
+      ],
+      "data/android14/6.1.json": [
+        "100644",
+        "blob",
+        "11260802c80ac2be003c7388a2808b51adb84b40"
+      ],
+      "data/android15/6.6.json": [
+        "100644",
+        "blob",
+        "6916078c7feaf3ca7525979c49e8e24b389d0746"
+      ],
+      "data/android16/6.12.json": [
+        "100644",
+        "blob",
+        "2b11346da7e1ea74e241f3670f6267fd82d7ea6c"
+      ],
+      "data/announcement.json": [
+        "100644",
+        "blob",
+        "585145f616943af20eb2ee1653d15e7926c94c12"
+      ],
+      "hmbird_patch.c": [
+        "100644",
+        "blob",
+        "8fbeacbaefc8c75a57694b722a10ef18d2010a94"
+      ],
+      "scripts/fetch_all.py": [
+        "100644",
+        "blob",
+        "30993a8316ff4b13465ed145f8e2b27bce94bdce"
+      ],
+      "scripts/gki_fetch.py": [
+        "100644",
+        "blob",
+        "84b3ac30a1aacc30f63217216914bc0e7fe9423b"
+      ],
+      "scripts/susfs_fixes/apply.sh": [
+        "100644",
+        "blob",
+        "bd90eb7a33a3f9339dc6aac7b7f755aa748fe6b5"
+      ],
+      "scripts/update_data.py": [
+        "100644",
+        "blob",
+        "cb1c7c64f0ef70b4e0b70e083dfe67db2612a72e"
+      ],
+      "scripts/update_lts.py": [
+        "100644",
+        "blob",
+        "4a992a5e47e18e1e1d5bd9a7e0af93c302d21241"
+      ],
+      "security_patch/apply_cve_2026_43499.sh": [
+        "100644",
+        "blob",
+        "1d135e756a64dc82c35b9f07d127247150e6c187"
+      ],
+      "security_patch/cve-2026-43499-guards.patch": [
+        "100644",
+        "blob",
+        "104165a56b757682d62430b9753c499d2e017feb"
+      ],
+      "security_patch/cve-2026-43499-rtmutex-5.10.patch": [
+        "100644",
+        "blob",
+        "bbb978f36c268fd4aa9fa831e093ec9b910d9608"
+      ],
+      "security_patch/cve-2026-43499-rtmutex-5.15.patch": [
+        "100644",
+        "blob",
+        "662477a7e1ecd3023d60636e15a9d7b40f28786e"
+      ],
+      "security_patch/cve-2026-43499-rtmutex-6.1-6.6.patch": [
+        "100644",
+        "blob",
+        "68c38ae33f35f5a8ed0c2f4c8e672ff53be6b954"
+      ],
+      "security_patch/cve-2026-43499-rtmutex-6.12.patch": [
+        "100644",
+        "blob",
+        "aff45ecf07c23d3f802c2e2a99871435b31f49a7"
+      ],
+      "security_patch/scoped_guard_cleanup.h": [
+        "100644",
+        "blob",
+        "53f1a7a932b08c223fe1d1ca5d36cc1f9131287a"
+      ],
+      "security_patch/scoped_guard_compiler_clang.txt": [
+        "100644",
+        "blob",
+        "cc421220c71891a25d72bbaef93741519f34775d"
+      ],
+      "security_patch/scoped_guard_compiler_cleanup.txt": [
+        "100644",
+        "blob",
+        "3425d5ca3a2f75396fc35c6448b87d2f57921439"
+      ],
+      "security_patch/scoped_guard_spinlock_guards.txt": [
+        "100644",
+        "blob",
+        "1a3de4805455899f84ecea21c7c7fdcfed267d8d"
+      ],
+      "zram/apply_lz4_neon.sh": [
+        "100644",
+        "blob",
+        "036b61bb773db9817711204250deff8b4d7c1954"
+      ],
+      "zram/include/linux/lz4.h": [
+        "100644",
+        "blob",
+        "b2972c314cdb90dd9998dc43a49b9e40351db013"
+      ],
+      "zram/lz4/Makefile": [
+        "100644",
+        "blob",
+        "dc6445d23080b6d82160ad86b713a6a5710c0d5f"
+      ],
+      "zram/lz4/lz4.c": [
+        "100644",
+        "blob",
+        "dd365c72e5d6fcd17d0bb11f89dfc1357177960a"
+      ],
+      "zram/lz4/lz4.h": [
+        "100644",
+        "blob",
+        "580a2e3f6f37d61333989911be995afc9ab54f5b"
+      ],
+      "zram/lz4/lz4armv8/lz4accel.c": [
+        "100644",
+        "blob",
+        "e7144b4a22955256e1e0549faf2c12084c471361"
+      ],
+      "zram/lz4/lz4armv8/lz4accel.h": [
+        "100644",
+        "blob",
+        "a8862c44a1d88a8447748290399c038d54ab931e"
+      ],
+      "zram/lz4/lz4armv8/lz4armv8.S": [
+        "100644",
+        "blob",
+        "1d836f686dd9e2322a24a8707c6cafc8a83c6906"
+      ],
+      "zram/lz4/lz4hc.c": [
+        "100644",
+        "blob",
+        "4f5e3195a4875e830300f9b4f7e9cc048da1ae3f"
+      ],
+      "zram/lz4/lz4hc.h": [
+        "100644",
+        "blob",
+        "92d2aef17b6f03ba14ede51323040f32676045c3"
+      ]
+    },
+    "schema": 1,
+    "sha256": "445ae21d38b5bf1aa1ad4bc783d8064e7027b655e250619fd4a201bc508339c7"
+  }
 }
