@@ -54,10 +54,18 @@ python3 scripts/generic-custom/sync_fork_build.py \
   --output-state "$WORK/state.json" | tee "$WORK/sync-status.txt"
 source "$WORK/sync-status.txt"
 [[ "$UPSTREAM_BLOB_SHA" == "$NEW_BLOB" ]] || exit 1
-if [[ "$UPSTREAM_CHANGED" == false ]]; then
-  echo "上游 build.yml 没有变化，不重复构建，也不更改 dev。" >> "$GITHUB_STEP_SUMMARY"
+# The upstream mirror is maintained separately. Validate its actual shared inputs
+# even if build.yml did not change. A missing snapshot requires one real build.
+python3 scripts/generic-custom/upstream_build_inputs.py prepare \
+  --upstream "$SOURCE_COMMIT" --mirror "$BASE_SHA" --state "$WORK/state.json" \
+  | tee "$WORK/inputs-status.txt"
+source "$WORK/inputs-status.txt"
+[[ "$INPUTS_SHA256" =~ ^[a-f0-9]{64}$ ]] || exit 1
+if [[ "$UPSTREAM_CHANGED" == false && "$INPUTS_CHANGED" == false ]]; then
+  echo "上游工作流及共享构建依赖没有变化，不重复构建，也不更改 dev。" >> "$GITHUB_STEP_SUMMARY"
   exit 0
 fi
+echo "本次共享构建依赖 SHA256: $INPUTS_SHA256" >> "$GITHUB_STEP_SUMMARY"
 
 cp "$WORK/generated.yml" "$FORK"
 cp "$WORK/state.json" "$STATE"
@@ -68,18 +76,21 @@ command -v lz4 >/dev/null || { sudo apt-get update && sudo apt-get install -y lz
 python3 -m unittest discover -s scripts/generic-custom -p 'test_*.py' -v
 [[ -z "$(git status --porcelain -- .github/workflows/build.yml .github/workflows/kernel-custom.yml)" ]] || exit 1
 CHANGES="$(git diff --name-only)"
-[[ "$(printf '%s\n' "$CHANGES" | grep -c .)" == 2 ]] || {
-  echo "::error::同步只能修改私有隔离副本及其状态文件"; exit 1;
+# Shared-input-only updates must modify the tracking state but not the build copy.
+EXPECTED="$STATE"
+if [[ "$UPSTREAM_CHANGED" == true ]]; then
+  EXPECTED="$(printf '%s\n' "$FORK" "$STATE" | LC_ALL=C sort)"
+fi
+[[ "$(printf '%s\n' "$CHANGES" | LC_ALL=C sort)" == "$EXPECTED" ]] || {
+  echo "::error::同步只能修改私有隔离副本（如有变更）及其状态文件"; exit 1;
 }
-printf '%s\n' "$CHANGES" | grep -Fxq "$FORK"
-printf '%s\n' "$CHANGES" | grep -Fxq "$STATE"
 
 git config user.name "github-actions[bot]"
 git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 BRANCH="auto/k50pro-build-upstream-$GITHUB_RUN_ID"
 git switch -c "$BRANCH"
 git add "$FORK" "$STATE"
-git commit -m "chore(generic): sync private build to upstream blob $NEW_BLOB"
+git commit -m "chore(generic): validate upstream build inputs $INPUTS_SHA256"
 STAGED_SHA="$(git rev-parse HEAD)"
 git push origin "$BRANCH"
 
@@ -161,6 +172,8 @@ git fetch -q --depth 1 --no-tags \
 [[ "$(git rev-parse 'FETCH_HEAD:.github/workflows/build.yml')" == "$NEW_BLOB" ]] || {
   echo "::error::构建测试期间上游又更新，拒绝发布落后版本"; exit 1;
 }
+python3 scripts/generic-custom/upstream_build_inputs.py check \
+  --upstream "$CURRENT_UPSTREAM" --state "$STATE"
 [[ "$(git rev-parse HEAD)" == "$STAGED_SHA" ]] || exit 1
 git push origin HEAD:dev
-echo "K50 Pro 全功能内核自动构建成功，安全更新 dev 的私有 build-fork-custom.yml；测试 Run #$RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+echo "K50 Pro 全功能内核自动构建成功，更新已验证共享依赖快照及必要的私有构建副本；测试 Run #$RUN_ID" >> "$GITHUB_STEP_SUMMARY"

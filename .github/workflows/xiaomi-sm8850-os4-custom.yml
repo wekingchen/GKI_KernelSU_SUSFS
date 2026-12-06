@@ -86,7 +86,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: dev
+          ref: ${{ github.sha }}
+
+      - name: "确认实际检出提交与本次运行一致，且 OTA 配置未过期"
+        shell: bash
+        run: bash scripts/xiaomi-os4/verify-custom-build-checkout.sh
       - name: "下载当前 OTA 输入并按原始 boot SHA 检查"
         shell: bash
         env:
@@ -166,6 +170,12 @@ jobs:
     steps:
       - name: "检出仓库"
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: "确认实际检出提交与本次运行一致，且 OTA 配置未过期"
+        shell: bash
+        run: bash scripts/xiaomi-os4/verify-custom-build-checkout.sh
 
       - name: "解析各组件最新稳定版本"
         id: resolve
@@ -245,7 +255,12 @@ jobs:
       - name: "检出仓库"
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+
+      - name: "确认实际检出提交与本次运行一致，且 OTA 配置未过期"
+        shell: bash
+        run: bash scripts/xiaomi-os4/verify-custom-build-checkout.sh
 
       - name: "载入已验证 OS4 基线"
         shell: bash
@@ -738,8 +753,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: dev
+          ref: ${{ github.sha }}
           fetch-depth: 0
+
+      - name: "确认实际检出提交与本次运行一致，且 OTA 配置未过期"
+        shell: bash
+        run: bash scripts/xiaomi-os4/verify-custom-build-checkout.sh
 
       - name: "严格下载已验证版本永久候选源码与 ABI 身份"
         shell: bash
@@ -1159,6 +1178,12 @@ jobs:
     steps:
       - name: "检出仓库"
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+
+      - name: "确认实际检出提交与本次运行一致，且 OTA 配置未过期"
+        shell: bash
+        run: bash scripts/xiaomi-os4/verify-custom-build-checkout.sh
 
       - name: "安装 Manager 获取依赖"
         shell: bash
