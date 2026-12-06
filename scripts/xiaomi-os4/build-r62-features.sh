@@ -420,7 +420,9 @@ python3 "$ROOT/scripts/xiaomi-os4/susfs-task-mmu-compat.py" port-source "$SRC/fs
 # leaves the filter-only cred helpers unconditional. Keep upstream semantics:
 # with the option off both the calls and the helpers must be compiled out.
 python3 "$ROOT/scripts/xiaomi-os4/susfs-priority-uid-compat.py" "$SRC/fs/susfs.c"
-git -C "$SRC" diff --check -- fs/proc/task_mmu.c fs/susfs.c
+# SUSFS run #47: scope the host kallsyms prefix iterator before its later declaration.
+python3 "$ROOT/scripts/xiaomi-os4/susfs-kallsyms-compat.py" "$SRC/scripts/kallsyms.c"
+git -C "$SRC" diff --check -- fs/proc/task_mmu.c fs/susfs.c scripts/kallsyms.c
 if find "$SRC" -name '*.rej' -print -quit | grep -q .; then
   echo "::error::SUSFS patch produced reject files"; exit 1
 fi
