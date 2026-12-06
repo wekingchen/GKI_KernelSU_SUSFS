@@ -53,7 +53,9 @@ class RebaseSafety(unittest.TestCase):
         self.assertIn("k50pro-droidspaces-profile.sh", built)
         self.assertIn("prepare-lto-resources.sh", built)
         self.assertIn("monitor-lto-build.sh", built)
-        self.assertIn("    timeout-minutes: 360", built)
+        self.assertIn("    timeout-minutes: ${{ inputs.k50pro_profile != '' && 90 || 360 }}", built)
+        self.assertIn("          timeout_minutes: ${{ inputs.k50pro_profile != '' && 55 || 120 }}", built)
+        self.assertIn("          max_attempts: ${{ inputs.k50pro_profile != '' && 1 || 2 }}", built)
         self.assertEqual(nstate["upstream_blob_sha"], mod.git_blob_sha(new))
         self.assertEqual(nstate["private_base_blob_sha"],
                          mod.git_blob_sha(mod.unrender(built)))

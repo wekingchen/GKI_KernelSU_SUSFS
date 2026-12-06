@@ -3,19 +3,36 @@
 set -euo pipefail
 
 version="$1"
+profile="${2:-}"
+case "$profile" in
+  "") ;;
+  baseline-layout-probe|joint-probe) [[ "$version" == "5.10" ]] || exit 2 ;;
+  *) echo "::error::unknown K50 Pro profile"; exit 2 ;;
+esac
 [[ -n "$version" ]] || { echo "::error::missing kernel version" >&2; exit 2; }
 workdir="$(printenv RUNNER_TEMP || echo /tmp)"
 [[ -d "$workdir" ]] || { echo "::error::missing runner temporary directory" >&2; exit 1; }
 disk_gib="$(printenv GKI_TEST_DISK_GIB || df -BG --output=avail "$workdir" | tail -n 1 | tr -dc '0-9')"
 [[ "$disk_gib" =~ ^[0-9]+$ ]] || { echo "::error::invalid free disk space: $disk_gib" >&2; exit 1; }
 
-# 始终预留至少约 24 GiB 空间，以免交换文件挤占内核对象文件。
+# K50 Pro dual-probe FULL LTO: reserve at least 40 GiB for build output.
+# Other profiles keep the existing resource policy.
 swap_gib=0
-if (( disk_gib >= 44 )); then swap_gib=16
-elif (( disk_gib >= 36 )); then swap_gib=12
-elif (( disk_gib >= 32 )); then swap_gib=8
+if [[ -n "$profile" ]]; then
+  if (( disk_gib >= 80 )); then swap_gib=32
+  elif (( disk_gib >= 64 )); then swap_gib=24
+  elif (( disk_gib >= 56 )); then swap_gib=16
+  elif (( disk_gib >= 48 )); then swap_gib=8
+  fi
+else
+  if (( disk_gib >= 44 )); then swap_gib=16
+  elif (( disk_gib >= 36 )); then swap_gib=12
+  elif (( disk_gib >= 32 )); then swap_gib=8
+  fi
 fi
-echo "[GKI] kernel=$version free_disk=$disk_gib GiB swap_plan=$swap_gib GiB"
+parallel=1
+if [[ -z "$profile" ]] || (( swap_gib >= 24 )); then parallel=2; fi
+echo "[GKI] kernel=$version profile=${profile:-generic} free_disk=$disk_gib GiB swap_plan=$swap_gib GiB"
 echo "[GKI] cgroup memory.max=$(cat /sys/fs/cgroup/memory.max 2>/dev/null || echo unavailable)"
 echo "[GKI] cgroup memory.current=$(cat /sys/fs/cgroup/memory.current 2>/dev/null || echo unavailable)"
 free -h
@@ -25,6 +42,8 @@ swapon --show || true
 # 仅供测试：不占用磁盘，不需要 sudo 或 GitHub Runner。
 if [[ "$(printenv GKI_RESOURCE_DRY_RUN || echo 0)" == "1" ]]; then
   echo "GKI_SWAP_PLAN_GIB=$swap_gib"
+  if (( swap_gib == 0 )); then parallel=1; fi
+  echo "GKI_JOBS_PLAN=$parallel"
   exit 0
 fi
 
@@ -54,13 +73,16 @@ fi
 
 if [[ "$version" == "5.10" ]]; then
   [[ -n "$(printenv GITHUB_ENV || true)" ]] || { echo "::error::missing GITHUB_ENV" >&2; exit 1; }
-  parallel=1
-  if (( swap_active == 1 )); then parallel=2; fi
+  if (( swap_active == 0 )); then parallel=1; fi
   {
     echo "JOBS=$parallel"
     echo "MAKEFLAGS=-j$parallel -l$parallel"
     echo "NINJAFLAGS=-j$parallel"
     echo 'LLVM_PARALLEL_LINK_JOBS=1'
+    if [[ -n "$profile" ]]; then
+      echo 'GKI_MONITOR_INTERVAL=30'
+      echo 'GKI_MONITOR_K50PRO=1'
+    fi
   } >> "$GITHUB_ENV"
   echo "[GKI] 5.10 FULL LTO 未改变；实际 JOBS=$parallel（已启用额外 swap=$swap_active）"
 fi

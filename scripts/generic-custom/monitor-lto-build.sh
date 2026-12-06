@@ -74,6 +74,12 @@ while true; do
   host_mem_total_kb="$(read_proc_metric "$proc_root/meminfo" MemTotal:)"
   host_mem_available_kb="$(read_proc_metric "$proc_root/meminfo" MemAvailable:)"
   host_swap_free_kb="$(read_proc_metric "$proc_root/meminfo" SwapFree:)"
+  host_swap_total_kb="$(read_proc_metric "$proc_root/meminfo" SwapTotal:)"
+  host_pswpin="$(read_proc_metric "$proc_root/vmstat" pswpin)"
+  host_pswpout="$(read_proc_metric "$proc_root/vmstat" pswpout)"
+  host_cpu_ticks="$(read_metric "$proc_root/stat")"
+  host_memory_psi="$(read_events "$proc_root/pressure/memory")"
+  host_io_psi="$(read_events "$proc_root/pressure/io")"
   host_oom_kill="$(read_proc_metric "$proc_root/vmstat" oom_kill)"
   if [[ -d "$runner_tmp" ]]; then
     disk_free_gib="$(df -BG --output=avail "$runner_tmp" | tail -n 1 | tr -dc '0-9')"
@@ -81,8 +87,14 @@ while true; do
     disk_free_gib=unavailable
   fi
 
-  message="[GKI MONITOR] timestamp=$timestamp memory_source=$memory_source memory_current_bytes=$memory_current_bytes memory_peak_bytes=$memory_peak_bytes memory_limit_bytes=$memory_limit_bytes cgroup_swap_bytes=$cgroup_swap_bytes host_mem_total_kb=$host_mem_total_kb host_mem_available_kb=$host_mem_available_kb host_swap_free_kb=$host_swap_free_kb host_oom_kill=$host_oom_kill disk_free_gib=$disk_free_gib memory_events=[$memory_events]"
+  message="[GKI MONITOR] timestamp=$timestamp memory_source=$memory_source memory_current_bytes=$memory_current_bytes memory_peak_bytes=$memory_peak_bytes memory_limit_bytes=$memory_limit_bytes cgroup_swap_bytes=$cgroup_swap_bytes host_mem_total_kb=$host_mem_total_kb host_mem_available_kb=$host_mem_available_kb host_swap_free_kb=$host_swap_free_kb host_swap_total_kb=$host_swap_total_kb host_pswpin=$host_pswpin host_pswpout=$host_pswpout host_cpu_ticks=[$host_cpu_ticks] host_memory_psi=[$host_memory_psi] host_io_psi=[$host_io_psi] host_oom_kill=$host_oom_kill disk_free_gib=$disk_free_gib memory_events=[$memory_events]"
   printf '%s\n' "$message" | tee -a "$log_dir/resource-samples.log"
+  if [[ "${GKI_MONITOR_K50PRO:-0}" == 1 ]]; then
+    # Host process names and CPU/RSS only, never arguments or environment.
+    { echo "[GKI PROCESSES] timestamp=$timestamp";
+      ps -eo pid,ppid,stat,etime,time,pcpu,rss,comm --sort=-rss | awk 'NR<=10 {print}';
+    } 2>/dev/null | tee -a "$log_dir/resource-samples.log" || true
+  fi
   [[ "$once" != "--once" ]] || break
   sleep "$interval"
 done
