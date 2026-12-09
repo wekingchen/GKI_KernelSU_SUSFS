@@ -16,7 +16,15 @@ EXCLUDED_WORKFLOWS = {"Auto_Trigger.yml", "emergency-cleanup.yml",
                       "update-pages.yml"}
 
 
-def monitored(path):
+# Only these exact, known foreign version tables are irrelevant to the
+# fixed Android 12 / 5.10 route. Unknown new paths remain monitored.
+FOREIGN_VERSION_TABLES = {
+    "data/android13/5.15.json", "data/android14/6.1.json",
+    "data/android15/6.6.json", "data/android16/6.12.json",
+}
+
+
+def legacy_monitored(path):
     root = path.split("/", 1)[0]
     if root in EXCLUDED_ROOTS or path in EXCLUDED_FILES:
         return False
@@ -25,6 +33,10 @@ def monitored(path):
     if path.startswith(".github/workflows/"):
         return path.rsplit("/", 1)[-1] not in EXCLUDED_WORKFLOWS
     return True
+
+
+def monitored(path):
+    return legacy_monitored(path) and path not in FOREIGN_VERSION_TABLES
 
 
 def tree_entries(ref, repo="."):
@@ -55,7 +67,7 @@ def validate(snapshot):
     if not isinstance(entries, dict) or not entries:
         raise ValueError("empty or invalid build input entries")
     for path, item in entries.items():
-        if (not isinstance(path, str) or not path or not monitored(path)
+        if (not isinstance(path, str) or not path or not legacy_monitored(path)
                 or not isinstance(item, list) or len(item) != 3
                 or item[0] not in {"100644", "100755", "120000", "160000"}
                 or item[1] not in {"blob", "commit"}
@@ -64,7 +76,9 @@ def validate(snapshot):
             raise ValueError("invalid build input entry: " + str(path))
     if snapshot != fingerprint(entries):
         raise ValueError("build input fingerprint mismatch")
-    return entries
+    # Verify the original checksum before projecting a legacy snapshot.
+    # This removes only irrelevant entries, never adds unvalidated bytes.
+    return {path: item for path, item in entries.items() if monitored(path)}
 
 
 def prepare(state, upstream, mirror):

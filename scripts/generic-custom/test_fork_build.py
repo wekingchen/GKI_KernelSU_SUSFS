@@ -56,6 +56,8 @@ class ForkBuildChecks(unittest.TestCase):
         self.assertIn("prepare-host-linker.sh", fork)
         self.assertIn("prepare-lto-resources.sh", fork)
         self.assertIn("monitor-lto-build.sh", fork)
+        self.assertIn("run-k50pro-isolated-build.sh", fork)
+        self.assertNotIn("run-k50pro-isolated-build.sh", original)
         self.assertIn("BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh", fork)
         self.assertNotIn("LTO=thin BUILD_CONFIG=", fork)
         self.assertIn("CONFIG_LTO_CLANG_THIN=y", fork)
@@ -98,8 +100,22 @@ class ForkBuildChecks(unittest.TestCase):
             self.assertNotEqual(subprocess.run(["bash", str(resource), *args],
                                                env=env, capture_output=True).returncode, 0)
 
+    def test_scope_reserves_host_memory_and_swap(self):
+        script = ROOT / "scripts/generic-custom/run-k50pro-isolated-build.sh"
+        gib = 1048576
+        for mem, swap, expected in ((16*gib, 35*gib, (12, 13, 28)),
+                                    (15*gib, 28*gib, (11, 12, 24))):
+            r = subprocess.run(["bash", str(script), "--plan", str(mem), str(swap)],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(tuple(int(x)//1073741824 for x in r.stdout.split()), expected)
+        for mem, swap in ((8*gib, 35*gib), (16*gib, 12*gib)):
+            r = subprocess.run(["bash", str(script), "--plan", str(mem), str(swap)],
+                               capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0)
+
     def test_resource_scripts_parse_without_host_privileges(self):
-        for name in ("prepare-lto-resources.sh", "monitor-lto-build.sh"):
+        for name in ("prepare-lto-resources.sh", "monitor-lto-build.sh", "run-k50pro-isolated-build.sh"):
             with self.subTest(name=name):
                 proc = subprocess.run(
                     ["bash", "-n", str(ROOT / "scripts/generic-custom" / name)],

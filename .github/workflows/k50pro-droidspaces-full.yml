@@ -100,8 +100,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > jobs.json
-          mapfile -t ids < <(jq -r '.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) | select(.conclusion=="success") | .id' jobs.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" > jobs.json
+          python3 scripts/generic-custom/k50pro_retry_policy.py kernel-ids \
+            --run-id "$GITHUB_RUN_ID" --sha "$GITHUB_SHA" --attempt "$GITHUB_RUN_ATTEMPT" \
+            --jobs jobs.json > kernel-job-ids.txt
+          mapfile -t ids < kernel-job-ids.txt
           [[ "${#ids[@]}" == 2 ]] || { echo "::error::两个内核构建日志未齐全"; exit 1; }
           for id in "${ids[@]}"; do
             gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "abi-report/build-$id.log"

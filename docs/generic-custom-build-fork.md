@@ -1,3 +1,17 @@
+## 2026-12-09：FULL LTO 独立资源控制（#22 真实编译通过）
+
+#21 双探针异常中断（基线 failure、候选 cancelled，两个日志 404），均未到 ABI。#20 成功候选 ld.lld RSS 采样达到约 14.2 GiB。不能确认 #21 根因；不扩大 Swap、不改变 FULL LTO/优化级别。真实 ubuntu-24.04 预检已验证 systemd cgroup v2 scope 可用并能保留原 uid/gid。仅 K50 Pro 专用编译进程进入独立 scope；按 MemTotal 为宿主保留至少 2.5 GiB 物理内存，MemoryHigh 比 MemoryMax 低 1 GiB，按 SwapFree 为宿主预留至少 4 GiB，scope swap 上限 28 GiB；实际资源不足、scope 未创建或身份/限制不匹配均拒绝继续。编译仍使用原 build.sh、ccache、全部配置和门禁。48 分钟独立进程超时，外层 55 分钟、Job 90 分钟不变；读取实际 scope 的 memory.current/peak/events/swap，保留宿主观测。不是已证实的根因修复，仍无法保证 GitHub Runner 永不失联。
+
+[隔离版 #22](https://github.com/wekingchen/GKI_KernelSU_SUSFS/actions/runs/48255296152) 使用提交 `90247ed` 首次完整构建通过，总耗时 23 分 57 秒；两个 scope 实际 MemoryHigh=11 GiB、MemoryMax=12 GiB、MemorySwapMax=28 GiB，峰值内存约 11 GiB，宿主最低可用内存约 2.64/2.76 GiB，OOM Kill=0；保留 FULL LTO，7171 导出 CRC 与结构布局门禁通过，生成专用 AnyKernel3。该结果是编译及兼容门禁验收，并非新版真机刷入记录。
+
+## 2026-12-09：精准依赖与有限故障恢复（预检及历史回放通过）
+
+#20 与成功的 #19 相比仅 Android 13 / 5.15、Android 16 / 6.12 版本表及候选快照变化；基线 Runner 异常中断、日志 404，joint-probe 成功。没有证据证明源码不兼容或 OOM。排除四个已确认无关的其他内核版本表（Android 13/5.15、14/6.1、15/6.6、16/6.12），保留 Android 12/5.10 以及所有未知新路径、共享脚本/补丁监控。旧快照先校验原始 SHA256 再投影，纯无关变化不触发编译、不更改 dev；下次真正通过完整构建才写入新范围的快照。
+
+仅首次完整构建终止为 failure、固定两项探针恰好一项成功且有效证据存在、失败项编译步骤仍 in_progress 且后续 pending、其他 Job 均为预期成功/跳过、失败日志确实返回空正文的 404，或 GitHub CLI 返回 404 及结构化 BlobNotFound XML 错误正文 时，才尝试 GitHub 单 Job 重试一次；该特征是疑似基础设施中断，不是确证根因。保留同 Run 的成功兄弟 Job，按 Job 名称、Run ID、SHA 和最新 attempt 取证；正常编译错误、取消、超时结论、ABI 失败、缺失或冲突证据、重试再失败均拒绝晋升。不取消人工操作，不重复整轮；总轮询预算不延长，仍须通过原有源输入一致性、7171 导出 CRC、结构布局、两个实际日志和 AnyKernel3 门禁。超时/网络错误导致无法确认候选已结束时保留候选分支供检查，不删除仍运行的分支。GitHub 宿主完全失联仍可能造成日志丢失。跨 attempt 如外部依赖变化导致原有输入一致性门禁不通过，严格拒绝打包。
+
+真实验证：[上游无关更新与 #20 异常预检](https://github.com/wekingchen/GKI_KernelSU_SUSFS/actions/runs/48220242026)、[历史成功/单失败/双失败门禁回放](https://github.com/wekingchen/GKI_KernelSU_SUSFS/actions/runs/48254202500) 均通过。#22 正常首次完整构建通过；实际 Runner 中断后自动重试至成功的完整闭环尚待未来实际异常验证。
+
 # 红米 K50 Pro：为什么保留自己的内核编译入口
 
 **平时要编译 K50 Pro，就用 [「Android 内核构建-自定义（本仓隔离修复版）」](../.github/workflows/kernel-custom-fork.yml)，不要改用上游原版。** 之前已经有 K50 Pro 真机验证成功的记录，我们自己的流程补上了原版构建缺少的兼容处理。上游更新会自动检查并同步到隔离版，前提是新代码能通过测试；出问题就保留原来可用的配置，不会自动刷手机。
@@ -5,7 +19,7 @@
 这套流程**不用于小米 17 Pro**；小米 17 Pro 请看 [OS4 工作流说明](pandora-workflows-2026-11-23.md)。下文保留的是 K50 Pro 的具体修复原因、已验证结果和历史失败证据，日常不需要逐条操作。
 
 
-## 2026-12-07：K50 Pro 构建稳定性专项（候选，须真实编译验收）
+## 2026-12-07：K50 Pro 构建稳定性专项（历史：#18 已验收）
 
 隔离版 #16 成功，#17 同一仓库 SHA 的 joint-probe 首次异常结束、日志返回 BlobNotFound；重试逾 90 分钟未结束后用户取消。成功运行的 FULL LTO 曾将宿主可用内存降至约 200 MiB，不能据此确认 #17 为 OOM。仅 K50 Pro 专用 baseline-layout-probe / joint-probe 调整为单次编译 55 分钟、Job 上限 90 分钟，不再自动重复超时编译。普通构建仍维持原 120 分钟 / 两次 / 360 分钟。磁盘充足时额外 swap 扩至 24/32 GiB，至少预留 40 GiB；不足 24 GiB swap 或 swapon 失败退到单并发。增加 30 秒资源采样、宿主 CPU / PSI / swap 计数及进程名与 RSS，保留 FULL LTO 和所有 ABI/打包门禁。宿主失联时仍可能丢失日志；本方案不声称已确认或修复 #17 的确切根因。
 
@@ -46,8 +60,8 @@
 | 补丁 | 具体行为 |
 |---|---|
 | 修复 BBG clang-12 找不到 `ld` | 在 **Runner 内下载的 Android 源码树** `build/build-tools/path/linux-x86` 中，仅当原本不存在可用 `ld` 时建立指向 `/usr/bin/ld` 的链接；不会写仓库跟上游同步的文件；已有有效 linker 原样保留，坏链接/缺 host ld 直接失败 |
-| 降低资源峰值 | `JOBS=2`、`MAKEFLAGS=-j2 -l2`、`NINJAFLAGS=-j2`；磁盘空间允许时尝试添加 8GiB swap；Runner 不允许 swap 则给警告并用低并发继续 |
-| 延长运行边界 | 整体 Job 由 60 分钟提高至 360 分钟；编译步骤单次限制由 30 提高至 120 分钟，最多两次超时重试 |
+| 降低资源峰值 | `JOBS=2`、`MAKEFLAGS=-j2 -l2`、`NINJAFLAGS=-j2`；普通构建按磁盘余量选择 0/8/12/16 GiB；K50 Pro 专用构建最高 32 GiB，编译 scope 资源不足则拒绝继续（详见上方最新策略） |
+| 延长运行边界 | 普通构建 Job 上限 360 分钟、单次 120 分钟、最多两次尝试；K50 Pro 专用为 Job 90 分钟、外层 55 分钟、独立编译进程 48 分钟，单次执行；仅自动同步严格匹配异常时允许定向重试一次 |
 | 保持可刷内核特性 | 不关闭 SUSFS、BBG 或 LTO，不跳过 KMI/ABI、编译器、Image 的原有门禁，也不修改任何用户的设备 |
 
 ## 操作和验证
@@ -67,7 +81,7 @@
 
 ### 本仓限定的增强
 
-1. `prepare-lto-resources.sh` 根据构建时实际剩余磁盘空间选择 0/8/12/16 GiB swap，保留内核编译目录空间；只有 `swapon` 成功才报告已启用。5.10 在 swap 正常时保持此前成功的 `JOBS=2`，无法启用时退到 `JOBS=1`。
+1. `prepare-lto-resources.sh` 普通构建按磁盘余量选择 0/8/12/16 GiB swap，K50 Pro 专用构建选择 0/8/16/24/32 GiB；只有 `swapon` 成功才报告启用。专用构建还必须通过 `run-k50pro-isolated-build.sh` 的独立 scope 容量及身份门禁，不能仅靠降低 JOBS 继续。详见顶部 2026-12-09 当前策略。
 2. `monitor-lto-build.sh` 在编译期间持续采集内存、交换空间和磁盘余量：优先读取 cgroup v2，其次 cgroup v1；两者均不可用时明确标记 `memory_source=host_proc_only`，以 `/proc/meminfo`、`/proc/vmstat` 提供**宿主级趋势信息（不是单个 Job 的 OOM 证据）**。结果同时写入 Job 日志和 `build-logs/resource-samples.log`。
 3. 资源步骤和监控注入同时固化在 `sync_fork_build.py` 的可逆叠加规则中；后续自动跟进上游时不会丢失，更不修改任何上游原文件。
 4. **验证范围**：单元测试和隔离门禁通过只代表脚本安全；内核编译、构建产物、真机启动仍需新的真实 Run 单独验收。Runner 若在编译中直接被强制销毁，Job 后续的 Artifact 上传仍可能无法运行，不能宣称完全解决底层宿主故障。
