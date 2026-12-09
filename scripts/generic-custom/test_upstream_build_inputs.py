@@ -55,6 +55,30 @@ class UpstreamBuildInputs(unittest.TestCase):
         mirror = {**upstream, "scripts/generic-custom/private.sh": B}
         self.assertFalse(mod.prepare(self.state, upstream, mirror)[1])
 
+    def test_foreign_version_tables_do_not_trigger_or_require_mirror(self):
+        foreign = {path: A for path in mod.FOREIGN_VERSION_TABLES}
+        legacy = {mod.KEY: mod.fingerprint({**self.old, **foreign})}
+        upstream = {**self.old, **{path: B for path in foreign}}
+        state, changed, paths = mod.prepare(legacy, upstream, {**self.old, **foreign})
+        self.assertFalse(changed)
+        self.assertEqual(paths, [])
+        self.assertEqual(state[mod.KEY]["entries"], self.old)
+        self.assertEqual(mod.validate(legacy[mod.KEY]), self.old)
+        # A corrupt legacy entry must not be hidden by scope projection.
+        legacy[mod.KEY]["entries"][next(iter(foreign))] = B
+        with self.assertRaisesRegex(ValueError, "fingerprint mismatch"):
+            mod.prepare(legacy, upstream, upstream)
+
+    def test_actual_k50_table_and_unknown_tables_remain_monitored(self):
+        for path in ("data/android12/5.10.json", "data/future/shared.json"):
+            with self.subTest(path=path):
+                old = {**self.old, path: A}
+                state, _, _ = mod.prepare({}, old, old)
+                new = {**old, path: B}
+                self.assertEqual(mod.prepare(state, new, new)[1:], (True, [path]))
+                with self.assertRaisesRegex(ValueError, "not synchronized"):
+                    mod.prepare(state, new, old)
+
     def test_modes_and_new_root_inputs_count(self):
         new = {**self.old, SCRIPT: ["100755", "blob", A[2]], "future-patches/x.patch": B}
         self.assertEqual(mod.prepare(self.state, new, new)[2],

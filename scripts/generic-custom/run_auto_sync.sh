@@ -18,9 +18,20 @@ BASE_SHA="$(git rev-parse HEAD)"
 WORK="$(mktemp -d)"
 BRANCH=""
 STAGED_SHA=""
+RUN_ID=""
+DISPATCHED=false
 
 cleanup() {
   if [[ -n "$BRANCH" && -n "$STAGED_SHA" ]]; then
+    # Preserve a candidate if dispatch or rerun is unconfirmed or still active.
+    if [[ "$DISPATCHED" == true ]]; then
+      if [[ -z "$RUN_ID" ]] || ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
+          --jq '.status' 2>/dev/null | grep -qx completed; then
+        echo "::warning::候选构建尚未确认结束，保留分支 $BRANCH 供恢复或人工检查"
+        rm -rf "$WORK"
+        return
+      fi
+    fi
     CURR="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha 2>/dev/null || true)"
     if [[ "$CURR" == "$STAGED_SHA" ]]; then
       gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" >/dev/null || true
@@ -95,6 +106,7 @@ STAGED_SHA="$(git rev-parse HEAD)"
 git push origin "$BRANCH"
 
 # Baseline choices from 41239924766, full profile from real-device r2 46364860303.
+DISPATCHED=true
 gh workflow run kernel-custom-fork.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" \
   -f kernel_version="5.10" \
   -f os_patch_level="2024-05" \
@@ -127,23 +139,67 @@ done
 }
 echo "测试候选: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" >> "$GITHUB_STEP_SUMMARY"
 
+POLICY="scripts/generic-custom/k50pro_retry_policy.py"
+RUN_API="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+DEADLINE=$((SECONDS + 19500))
+EXPECTED_ATTEMPT=1
 OK=false
-for attempt in $(seq 1 325); do
-  INFO="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID")"
-  [[ "$(jq -r '.head_sha' <<< "$INFO")" == "$STAGED_SHA" ]] || exit 1
-  if [[ "$(jq -r '.status' <<< "$INFO")" == completed ]]; then
-    [[ "$(jq -r '.conclusion' <<< "$INFO")" == success ]] && OK=true
+while (( SECONDS < DEADLINE )); do
+  INFO="$(gh api "$RUN_API")"
+  jq -e --arg sha "$STAGED_SHA" --argjson id "$RUN_ID" --arg b "$BRANCH" '
+    .id==$id and .head_sha==$sha and .head_branch==$b' <<<"$INFO" >/dev/null
+  LIVE_ATTEMPT="$(jq -er '.run_attempt' <<<"$INFO")"
+  [[ "$LIVE_ATTEMPT" =~ ^[12]$ ]] || exit 1
+  # The rerun POST is asynchronous; do not mistake the old terminal state for
+  # the second attempt, or accept an unexpected external rerun.
+  if (( LIVE_ATTEMPT < EXPECTED_ATTEMPT )); then sleep 10; continue; fi
+  [[ "$LIVE_ATTEMPT" == "$EXPECTED_ATTEMPT" ]] || exit 1
+  if [[ "$(jq -r '.status' <<< "$INFO")" != completed ]]; then
+    sleep 60
+    continue
+  fi
+  if [[ "$(jq -r '.conclusion' <<< "$INFO")" == success ]]; then
+    OK=true
     break
   fi
-  sleep 60
+  [[ "$EXPECTED_ATTEMPT" == 1 ]] || break
+  printf '%s\n' "$INFO" > "$WORK/run-info.json"
+  gh api "$RUN_API/jobs?filter=all&per_page=100" > "$WORK/jobs.json"
+  gh api "$RUN_API/artifacts?per_page=100" > "$WORK/artifacts.json"
+  if ! RETRY_JOB="$(python3 "$POLICY" candidate --run-id "$RUN_ID" --sha "$STAGED_SHA" \
+      --info "$WORK/run-info.json" --jobs "$WORK/jobs.json" --artifacts "$WORK/artifacts.json")"; then
+    break
+  fi
+  [[ "$RETRY_JOB" =~ ^[1-9][0-9]*$ ]] || exit 1
+  # Missing logs are a necessary additional condition, not a claim of OOM.
+  if gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$RETRY_JOB/logs" \
+      > "$WORK/failed-job.log" 2> "$WORK/failed-job.stderr"; then
+    echo "失败日志可读取，不自动重试无法确认的编译问题。"
+    break
+  fi
+  if ! python3 "$POLICY" missing-log --stdout "$WORK/failed-job.log" --stderr "$WORK/failed-job.stderr"; then
+    echo "失败日志下载异常不是已知 404 特征，不自动重试。"
+    break
+  fi
+  # Recheck branch and run identity immediately before submitting one retry.
+  [[ "$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)" == "$STAGED_SHA" ]] || exit 1
+  gh api "$RUN_API" | jq -e --arg sha "$STAGED_SHA" --arg b "$BRANCH" '
+      .head_sha==$sha and .head_branch==$b and .run_attempt==1 and .status=="completed" and .conclusion=="failure"' >/dev/null
+  # Do not launch a recovery if there is insufficient time for its bounded job.
+  (( DEADLINE - SECONDS >= 6000 )) || break
+  EXPECTED_ATTEMPT=2
+  gh api -X POST "repos/$GITHUB_REPOSITORY/actions/jobs/$RETRY_JOB/rerun" >/dev/null
+  echo "K50PRO_TARGETED_RETRY_JOB=$RETRY_JOB"
+  echo "发现异常中断且日志 404，仅重试失败 Job $RETRY_JOB 一次，保留成功兄弟 Job；原因仍需验证。" >> "$GITHUB_STEP_SUMMARY"
+  sleep 10
 done
 [[ "$OK" == true ]] || {
-  echo "::error::K50 Pro 新版完整构建未通过，已保留 dev 的可用旧版"; exit 1;
+  echo "::error::K50 Pro 候选构建或有限恢复未通过，未晋升私有副本及依赖快照"; exit 1;
 }
 
-JOBS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100")"
-jq -e '[.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) |
-         select(.conclusion=="success")] | length==2' <<< "$JOBS" >/dev/null
+gh api "$RUN_API/jobs?filter=all&per_page=100" > "$WORK/jobs.json"
+python3 "$POLICY" kernel-ids --run-id "$RUN_ID" --sha "$STAGED_SHA" \
+  --attempt "$EXPECTED_ATTEMPT" --jobs "$WORK/jobs.json" > "$WORK/kernel-job-ids.txt"
 ARTIFACTS="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts?per_page=100")"
 jq -e '[.artifacts[] |
        select(.name=="K50Pro-DroidSpaces-Full-AnyKernel3" and
@@ -152,7 +208,7 @@ jq -e '[.artifacts[] |
 
 # The successful build status alone is insufficient: upstream once soft-failed
 # BBG host genheaders, and can silently skip the Stock Config compatibility path.
-mapfile -t KERNEL_JOB_IDS < <(jq -r '[.jobs[] | select(.name | contains("5.10.209-android12-2024-05-BakaSU")) | select(.conclusion=="success")] | .[].id' <<< "$JOBS")
+mapfile -t KERNEL_JOB_IDS < "$WORK/kernel-job-ids.txt"
 [[ "${#KERNEL_JOB_IDS[@]}" == 2 ]] || exit 1
 for KERNEL_JOB_ID in "${KERNEL_JOB_IDS[@]}"; do
   [[ "$KERNEL_JOB_ID" =~ ^[1-9][0-9]*$ ]] || exit 1
