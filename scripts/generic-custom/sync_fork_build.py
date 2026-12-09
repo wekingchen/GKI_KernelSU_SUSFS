@@ -26,6 +26,8 @@ SUSFS_OLD = '        run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh"\
 SUSFS_NEW = '        run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh" && bash "$GITHUB_WORKSPACE/scripts/generic-custom/susfs-compat-overlay.sh"\n'
 COMPILE_MONITOR_OLD = "              cd \"$KERNEL_ROOT\"\n\n"
 COMPILE_MONITOR_NEW = "              cd \"$KERNEL_ROOT\"\n\n              # 运行期资源快照进入构建日志；Runner 异常退出前仍尽量留下 OOM/Swap 证据。\n              bash \"$GITHUB_WORKSPACE/scripts/generic-custom/monitor-lto-build.sh\" \"$LOG_DIR\" &\n              GKI_RESOURCE_MONITOR_PID=$!\n              trap 'kill \"$GKI_RESOURCE_MONITOR_PID\" 2>/dev/null || true' EXIT\n\n"
+K50_COMPILE_OLD = "                BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n"
+K50_COMPILE_NEW = "                if [[ -n \"${K50PRO_PROFILE:-}\" ]]; then\n                  bash \"$GITHUB_WORKSPACE/scripts/generic-custom/run-k50pro-isolated-build.sh\" \"$LOG_DIR\" \\\n                    env BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n                else\n                  BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n                fi\n"
 POST_ANCHOR = "      - name: 整理编译失败日志\n"
 POST_STEPS = r'''      - name: "K50 Pro DroidSpaces 真实配置与 ABI 证据"
         if: inputs.k50pro_profile != ''
@@ -110,6 +112,7 @@ def render(base: str) -> str:
                      (COMPILE_ANCHOR, PRIVATE_STEPS + COMPILE_ANCHOR),
                      (POST_ANCHOR, POST_STEPS + POST_ANCHOR),
                      (COMPILE_MONITOR_OLD, COMPILE_MONITOR_NEW),
+                     (K50_COMPILE_OLD, K50_COMPILE_NEW),
                      (SUSFS_OLD, SUSFS_NEW)):
         s = replace_one(s, old, new)
     for old, new in PACKAGING_GUARDS:
@@ -122,6 +125,7 @@ def unrender(custom: str) -> str:
     for old, new in reversed(PACKAGING_GUARDS):
         s = replace_one(s, new, old)
     for old, new in ((SUSFS_NEW, SUSFS_OLD),
+                     (K50_COMPILE_NEW, K50_COMPILE_OLD),
                      (COMPILE_MONITOR_NEW, COMPILE_MONITOR_OLD),
                      (POST_STEPS + POST_ANCHOR, POST_ANCHOR),
                      (PRIVATE_STEPS + COMPILE_ANCHOR, COMPILE_ANCHOR),

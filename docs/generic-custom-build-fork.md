@@ -1,3 +1,7 @@
+## 2026-12-09：FULL LTO 独立资源控制（候选，待真实验收）
+
+#21 双探针异常中断（基线 failure、候选 cancelled，两个日志 404），均未到 ABI。#20 成功候选 ld.lld RSS 采样达到约 14.2 GiB。不能确认 #21 根因；不扩大 Swap、不改变 FULL LTO/优化级别。真实 ubuntu-24.04 预检已验证 systemd cgroup v2 scope 可用并能保留原 uid/gid。仅 K50 Pro 专用编译进程进入独立 scope；按 MemTotal 为宿主保留至少 2.5 GiB 物理内存，MemoryHigh 比 MemoryMax 低 1 GiB，按 SwapFree 为宿主预留至少 4 GiB，scope swap 上限 28 GiB；实际资源不足、scope 未创建或身份/限制不匹配均拒绝继续。编译仍使用原 build.sh、ccache、全部配置和门禁。48 分钟独立进程超时，外层 55 分钟、Job 90 分钟不变；读取实际 scope 的 memory.current/peak/events/swap，保留宿主观测。不是已证实的根因修复，须以真实构建验证。
+
 ## 2026-12-09：精准依赖与有限故障恢复（候选，需验证）
 
 #20 与成功的 #19 相比仅 Android 13 / 5.15、Android 16 / 6.12 版本表及候选快照变化；基线 Runner 异常中断、日志 404，joint-probe 成功。没有证据证明源码不兼容或 OOM。排除四个已确认无关的其他内核版本表（Android 13/5.15、14/6.1、15/6.6、16/6.12），保留 Android 12/5.10 以及所有未知新路径、共享脚本/补丁监控。旧快照先校验原始 SHA256 再投影，纯无关变化不触发编译、不更改 dev；下次真正通过完整构建才写入新范围的快照。

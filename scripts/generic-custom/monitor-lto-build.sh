@@ -47,13 +47,22 @@ while true; do
   memory_events=unavailable
   cgroup_swap_bytes=unavailable
 
-  if [[ -r "$cg_root/memory.current" ]]; then
+  # The compiler scope is a sibling of the Runner service; resolve its exact
+  # path from the verified scope helper rather than treating host data as Job data.
+  sample_cg="$cg_root"
+  if [[ "${GKI_MONITOR_K50PRO:-0}" == 1 && -s "$log_dir/k50pro-scope.path" ]]; then
+    read -r scope_path < "$log_dir/k50pro-scope.path" || scope_path=""
+    if [[ "$scope_path" =~ ^/system\.slice/k50pro-build-[0-9]+-[0-9]+-(baseline-layout-probe|joint-probe)\.scope$ ]]; then
+      sample_cg="$cg_root$scope_path"
+    fi
+  fi
+  if [[ -r "$sample_cg/memory.current" ]]; then
     memory_source=cgroup_v2
-    memory_current_bytes="$(read_metric "$cg_root/memory.current")"
-    memory_peak_bytes="$(read_metric "$cg_root/memory.peak")"
-    memory_limit_bytes="$(read_metric "$cg_root/memory.max")"
-    memory_events="$(read_events "$cg_root/memory.events")"
-    cgroup_swap_bytes="$(read_metric "$cg_root/memory.swap.current")"
+    memory_current_bytes="$(read_metric "$sample_cg/memory.current")"
+    memory_peak_bytes="$(read_metric "$sample_cg/memory.peak")"
+    memory_limit_bytes="$(read_metric "$sample_cg/memory.max")"
+    memory_events="$(read_events "$sample_cg/memory.events")"
+    cgroup_swap_bytes="$(read_metric "$sample_cg/memory.swap.current")"
   else
     # 部分 GitHub-hosted Runner 使用 cgroup v1：控制器可能直接挂载，也可能位于 memory/。
     v1_root="$cg_root"
