@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 PROFILES = ("baseline-layout-probe", "joint-probe")
@@ -107,11 +108,24 @@ def retry_candidate(info, payload, artifacts, run_id, sha):
     return job["id"]
 
 
-def missing_log(stderr, stdout_size):
-    # Require a failed download with no body, plus an explicit missing-blob/404
-    # signal. 403, 429, transport failures and normal compiler logs do not qualify.
-    return stdout_size == 0 and bool(re.search(r"BlobNotFound|HTTP\s+404\b", stderr, re.I)) and not bool(
-        re.search(r"HTTP\s+(?:403|429|5\d\d)\b", stderr, re.I))
+def missing_log(stderr, stdout):
+    # gh api can put the Azure BlobNotFound XML body on stdout (observed on #20).
+    # Require an explicit missing-log response, not arbitrary text or build output.
+    if re.search(r"HTTP\s+(?:403|429|5\d\d)\b", stderr, re.I):
+        return False
+    if not stdout.strip():
+        return bool(re.search(r"BlobNotFound|HTTP\s+404\b", stderr, re.I))
+    if (len(stdout) > 4096 or not re.search(r"HTTP\s+404\b", stderr, re.I)
+            or b"<!DOCTYPE" in stdout.upper() or b"<!ENTITY" in stdout.upper()):
+        return False
+    try:
+        root = ET.fromstring(stdout)
+    except (ET.ParseError, ValueError):
+        return False
+    return (root.tag == "Error" and len(root.findall("Code")) == 1
+            and root.findtext("Code") == "BlobNotFound"
+            and all(child.tag in {"Code", "Message", "RequestId", "Time"}
+                    and not list(child) for child in root))
 
 
 def read(path):
@@ -132,7 +146,7 @@ def main():
     a = p.parse_args()
     if a.mode == "missing-log":
         return 0 if missing_log(Path(a.stderr).read_text(errors="replace"),
-                                Path(a.stdout).stat().st_size) else 1
+                                Path(a.stdout).read_bytes() if Path(a.stdout).stat().st_size <= 4096 else b"x" * 4097) else 1
     if a.mode == "candidate":
         job_id = retry_candidate(read(a.info), read(a.jobs), read(a.artifacts), a.run_id, a.sha)
         if job_id is None:

@@ -41,8 +41,8 @@ class Policy(unittest.TestCase):
 
     def test_exact_run20_signature(self):
         self.assertEqual(self.candidate(), 10)
-        self.assertTrue(m.missing_log("gh: HTTP 404 (BlobNotFound)", 0))
-        self.assertTrue(m.missing_log("gh: Not Found (HTTP 404)", 0))
+        self.assertTrue(m.missing_log("gh: HTTP 404 (BlobNotFound)", b""))
+        self.assertTrue(m.missing_log("gh: Not Found (HTTP 404)", b""))
 
     def test_compile_error_not_retried(self):
         self.bad["steps"][1] = step("编译内核", 48, "completed", "failure")
@@ -73,9 +73,21 @@ class Policy(unittest.TestCase):
 
     def test_log_errors_are_not_interchangeable(self):
         for error in ("HTTP 403", "HTTP 429", "HTTP 503", "timeout", "connection reset", ""):
-            self.assertFalse(m.missing_log(error, 0))
-        self.assertFalse(m.missing_log("HTTP 404", 100))
-        self.assertFalse(m.missing_log("HTTP 503, HTTP 404", 0))
+            self.assertFalse(m.missing_log(error, b""))
+        self.assertFalse(m.missing_log("HTTP 404", b"compiler error\n"))
+        self.assertFalse(m.missing_log("HTTP 503, HTTP 404", b""))
+
+    def test_github_cli_xml_body_404_is_not_a_compiler_log(self):
+        xml = (b'\xef\xbb\xbf<?xml version="1.0" encoding="utf-8"?>'
+               b'<Error><Code>BlobNotFound</Code><Message>The specified blob does not exist.\n'
+               b'RequestId:abc\nTime:2026-12-08T16:10:12Z</Message></Error>')
+        self.assertTrue(m.missing_log("gh: HTTP 404", xml))
+        self.assertFalse(m.missing_log("gh: HTTP 403", xml))
+        self.assertFalse(m.missing_log("timeout", xml))
+        self.assertFalse(m.missing_log("HTTP 404", xml + b"\ncompiler error"))
+        self.assertFalse(m.missing_log("HTTP 404", xml.replace(b"BlobNotFound", b"AccessDenied")))
+        self.assertFalse(m.missing_log("HTTP 404", b'<Error><Code>BlobNotFound</Code><Other/></Error>'))
+        self.assertFalse(m.missing_log("HTTP 404", b'<!DOCTYPE x><Error><Code>BlobNotFound</Code></Error>'))
 
     def test_latest_attempt_preserves_successful_sibling(self):
         second = job(self.bad["name"], 12, "success", 2)
