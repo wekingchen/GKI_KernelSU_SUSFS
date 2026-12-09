@@ -26,6 +26,7 @@ def latest_jobs(payload, run_id, sha, attempt):
         raise ValueError("incomplete jobs response")
     latest = {}
     seen = set()
+    names_by_attempt = set()
     for job in jobs:
         number = job["run_attempt"]
         name = job["name"]
@@ -35,9 +36,10 @@ def latest_jobs(payload, run_id, sha, attempt):
                 type(jid) is not int or jid <= 0 or jid in seen):
             raise ValueError("job identity mismatch")
         seen.add(jid)
-        old = latest.get(name)
-        if old is not None and old["run_attempt"] == number:
+        if (name, number) in names_by_attempt:
             raise ValueError("ambiguous job for name and attempt")
+        names_by_attempt.add((name, number))
+        old = latest.get(name)
         if old is None or old["run_attempt"] < number:
             latest[name] = job
     return latest

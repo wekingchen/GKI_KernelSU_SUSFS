@@ -20,13 +20,15 @@ BRANCH=""
 STAGED_SHA=""
 RUN_ID=""
 DISPATCHED=false
+EXPECTED_ATTEMPT=1
 
 cleanup() {
   if [[ -n "$BRANCH" && -n "$STAGED_SHA" ]]; then
     # Preserve a candidate if dispatch or rerun is unconfirmed or still active.
     if [[ "$DISPATCHED" == true ]]; then
-      if [[ -z "$RUN_ID" ]] || ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" \
-          --jq '.status' 2>/dev/null | grep -qx completed; then
+      if [[ -z "$RUN_ID" ]] || ! gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" 2>/dev/null | \
+          jq -e --arg sha "$STAGED_SHA" --arg b "$BRANCH" --argjson attempt "$EXPECTED_ATTEMPT" \
+            '.head_sha==$sha and .head_branch==$b and .run_attempt==$attempt and .status=="completed"' >/dev/null; then
         echo "::warning::候选构建尚未确认结束，保留分支 $BRANCH 供恢复或人工检查"
         rm -rf "$WORK"
         return
@@ -142,7 +144,6 @@ echo "测试候选: https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" 
 POLICY="scripts/generic-custom/k50pro_retry_policy.py"
 RUN_API="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
 DEADLINE=$((SECONDS + 19500))
-EXPECTED_ATTEMPT=1
 OK=false
 while (( SECONDS < DEADLINE )); do
   INFO="$(gh api "$RUN_API")"

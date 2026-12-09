@@ -88,6 +88,15 @@ class Policy(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.successful_kernel_ids(self.payload, RUN, SHA, 2)
 
+    def test_duplicate_older_attempt_rejected_even_if_latest_listed_first(self):
+        second = job(self.bad["name"], 12, "success", 2)
+        clone = copy.deepcopy(self.bad)
+        clone["id"] = 22
+        self.payload["jobs"] = [second, *self.payload["jobs"], clone]
+        self.payload["total_count"] += 2
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            m.successful_kernel_ids(self.payload, RUN, SHA, 2)
+
     def test_duplicate_or_incomplete_jobs_rejected(self):
         self.payload["total_count"] += 1
         with self.assertRaises(ValueError):
