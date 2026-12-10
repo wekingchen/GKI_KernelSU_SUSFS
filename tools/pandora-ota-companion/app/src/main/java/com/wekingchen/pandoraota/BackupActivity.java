@@ -36,7 +36,7 @@ public final class BackupActivity extends Activity {
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout form, review, saved;
-    private TextView pageTitle;
+    private TextView pageTitle, aceRootState;
     private ScrollView scroll;
     private EditText version;
     private CheckBox installed;
@@ -97,11 +97,14 @@ public final class BackupActivity extends Activity {
         body.setPadding(dp(OtaUi.PAGE_INSET), dp(8), dp(OtaUi.PAGE_INSET), dp(30));
         scroll.addView(body);
 
+        aceRootState = null;
         if (acePresentation) {
             LinearLayout identity = card(body, "一加 Ace 3 Pro");
             identity.addView(text("PJX110 · 本地备份模式", 13, MUTED, false), space(6));
             identity.addView(text("当前系统：" + PreRebootBackup.runningBuild(), 13, INK, false), space(10));
             identity.addView(text("当前运行槽：" + RootCollector.currentSlotLabel(), 13, INK, false), space(4));
+            aceRootState = text("Root 授权：尚未检查", 13, MUTED, true);
+            identity.addView(aceRootState, space(8));
         }
         form = card(body, "确认 OTA 已安装");
         form.addView(text(acePresentation ? "ColorOS 安装完成后，先备份，再修补另一槽。仅在本机保存，不上传、不刷写。" : "小米更新器显示「立即重启」后，先在这里备份。", 13, MUTED, false), space(8));
@@ -115,7 +118,7 @@ public final class BackupActivity extends Activity {
         version.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         version.setTextSize(14);
         version.setTextColor(INK);
-        version.setHint(acePresentation ? "填写更新页完整 ColorOS 版本" : "例如 OS4.0.8.0.XBLCNXM");
+        version.setHint(acePresentation ? "例如 PJX110_16.0.5.1301(CN01)" : "例如 OS4.0.8.0.XBLCNXM");
         version.setHintTextColor(MUTED);
         version.setPadding(dp(13), dp(11), dp(13), dp(11));
         version.setBackground(round(LIGHT_BLUE, 12));
@@ -177,13 +180,29 @@ public final class BackupActivity extends Activity {
             aceRoot = button("检查 Root 授权", false);
             body.addView(aceRoot, space(8));
             aceRoot.setOnClickListener(v -> run("正在检查 APatch Root 授权…", false, () -> {
-                RootCollector.checkRoot();
+                checkAceRoot();
                 return "Root 授权正常。请在 OTA 安装完成后再备份。";
             }));
         }
         deleteBackup.setOnClickListener(v -> confirmDeleteBackup());
         showStep(Step.FORM);
         shell.requestApplyInsets();
+    }
+
+    private void checkAceRoot() throws Exception {
+        try {
+            RootCollector.checkRoot();
+            runOnUiThread(() -> setAceRootState("Root 授权：已通过", Color.rgb(27, 112, 77)));
+        } catch (RootCollector.RootAccessException e) {
+            runOnUiThread(() -> setAceRootState("Root 授权：未通过", WARNING));
+            throw e;
+        }
+    }
+
+    private void setAceRootState(String value, int color) {
+        if (isDestroyed() || aceRootState == null) return;
+        aceRootState.setText(value);
+        aceRootState.setTextColor(color);
     }
 
     private void showAceHistory() {
@@ -273,6 +292,7 @@ public final class BackupActivity extends Activity {
         run("正在核对版本、Root 和槽位…", false, () -> {
             String source = PreRebootBackup.runningBuild();
             String build = PreRebootBackup.targetBuildForDevice(target, source);
+            if (ace) checkAceRoot();
             PreRebootBackup.Slots checked = PreRebootBackup.inspectSlots();
             runOnUiThread(() -> showReview(source, build, checked));
             return "";
@@ -427,6 +447,8 @@ public final class BackupActivity extends Activity {
                 outcome = operation.run();
                 failed = false;
             } catch (Exception e) {
+                if (ace && e instanceof RootCollector.RootAccessException)
+                    runOnUiThread(() -> setAceRootState("Root 授权：未通过", WARNING));
                 outcome = e.getMessage() == null ? "操作未完成，请重试。" : e.getMessage();
                 failed = true;
             }
