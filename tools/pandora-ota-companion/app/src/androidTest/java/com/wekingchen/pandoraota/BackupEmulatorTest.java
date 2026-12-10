@@ -125,6 +125,31 @@ public class BackupEmulatorTest {
         assertThrows(IOException.class, () -> PreRebootBackup.resolveSlots("未知", "B"));
     }
 
+    @Test public void ace3ProProfileDoesNotMatchOtherModels() {
+        assertTrue(PreRebootBackup.isAce3ProModel("PJX110", "unknown", "unknown"));
+        assertTrue(PreRebootBackup.isAce3ProModel("other", "pjx110", "unknown"));
+        assertFalse(PreRebootBackup.isAce3ProModel("OnePlus", "unknown", "unknown"));
+        assertFalse(PreRebootBackup.isAce3ProModel("Xiaomi 17 Pro", "pandora", "pandora"));
+        assertFalse(PreRebootBackup.isAce3ProModel("PJX110-test", "", ""));
+    }
+
+    @Test public void ace3ProBuildAndSlotChecksFailClosed() throws Exception {
+        assertEquals("PJX110_16.0.0.1301(CN01)",
+                PreRebootBackup.aceTargetBuild(" PJX110_16.0.0.1301(CN01) ", "old"));
+        assertThrows(IllegalArgumentException.class,
+                () -> PreRebootBackup.aceTargetBuild("../boot", "old"));
+        assertThrows(IllegalArgumentException.class,
+                () -> PreRebootBackup.aceTargetBuild("same", "same"));
+        assertTrue(PreRebootBackup.resolveAceSlots("A", "B", "").verified);
+        assertEquals("A", PreRebootBackup.resolveAceSlots("B", "", "CURRENT_OP=UPDATED_NEED_REBOOT").target);
+        assertFalse(PreRebootBackup.resolveAceSlots("B", "", "CURRENT_OP=UPDATED_NEED_REBOOT").verified);
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("A", "", ""));
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("A", "A", "CURRENT_OP=UPDATED_NEED_REBOOT"));
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("A", "B", "CURRENT_OP=IDLE"));
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("A", "B", "CURRENT_OP=UPDATED_NEED_REBOOT_WRONG"));
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("未知", "B", "CURRENT_OP=UPDATED_NEED_REBOOT"));
+    }
+
     @Test public void newBuildAndSoftwareRevisionAreSeparate() {
         String current = "OS4.0.6.0.XBLCNXM";
         assertEquals("OS4.0.8.0.XBLCNXM", PreRebootBackup.targetBuild("4.0.8.0.XBLCNXM", current));
