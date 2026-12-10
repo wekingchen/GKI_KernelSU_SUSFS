@@ -44,7 +44,11 @@ public class ResponsiveBackupTest {
                     assertTouch(a, input);
                     assertTouch(a, field(a, "installed", TextView.class));
                     capture(a, ace, "form");
+                    Button action = field(a, "primary", Button.class);
+                    action.requestRectangleOnScreen(new Rect(0, 0, action.getWidth(), action.getHeight()), true);
                 });
+                settle();
+                scenario.onActivity(a -> assertFullyVisible(field(a, "primary", Button.class)));
                 if (ace) {
                     scenario.onActivity(a -> field(a, "scroll", ScrollView.class).fullScroll(View.FOCUS_DOWN));
                     settle();
@@ -53,8 +57,8 @@ public class ResponsiveBackupTest {
                         Button history = field(a, "aceHistory", Button.class);
                         assertTouch(a, root);
                         assertTouch(a, history);
-                        assertTrue("Root preflight must be reachable by scrolling", root.getGlobalVisibleRect(new Rect()));
-                        assertTrue("History must be reachable by scrolling", history.getGlobalVisibleRect(new Rect()));
+                        assertFullyVisible(root);
+                        assertFullyVisible(history);
                         capture(a, true, "actions");
                     });
                 }
@@ -85,7 +89,7 @@ public class ResponsiveBackupTest {
         TextView title = field(a, "pageTitle", TextView.class);
         Button primary = field(a, "primary", Button.class);
         assertTouch(a, primary);
-        assertTrue("Title hidden by window insets", title.getGlobalVisibleRect(new Rect()));
+        assertFullyVisible(title);
         assertTextFits(title);
         ViewGroup body = (ViewGroup) field(a, "scroll", ScrollView.class).getChildAt(0);
         checkTree(body);
@@ -119,6 +123,12 @@ public class ResponsiveBackupTest {
                 layout.getHeight() <= view.getHeight() - view.getCompoundPaddingTop() - view.getCompoundPaddingBottom() + 2);
     }
 
+    private static void assertFullyVisible(View view) {
+        Rect visible = new Rect();
+        assertTrue("View must be visible: " + view.getClass().getSimpleName(), view.getGlobalVisibleRect(visible));
+        assertTrue("View partially clipped", visible.height() >= view.getHeight() - 2 && visible.width() >= view.getWidth() - 2);
+    }
+
     private static void assertTouch(BackupActivity a, View view) {
         assertTrue("Touch height below 48dp", view.getHeight() >= OtaUi.dp(a, OtaUi.TOUCH));
         assertTrue("Touch width below 48dp", view.getWidth() >= OtaUi.dp(a, OtaUi.TOUCH));
@@ -126,7 +136,8 @@ public class ResponsiveBackupTest {
 
     private static void capture(BackupActivity a, boolean ace, String page) {
         android.content.res.Configuration c = a.getResources().getConfiguration();
-        String name = "responsive-" + (ace ? "pjx110" : "pandora") + "-" + c.screenWidthDp
+        String profile = InstrumentationRegistry.getArguments().getString("layoutProfile", "default");
+        String name = "responsive-" + profile + "-" + (ace ? "pjx110" : "pandora") + "-" + c.screenWidthDp
                 + "dp-font" + Math.round(c.fontScale * 100) + "-" + page + ".png";
         try { EmulatorPreview.capture(a, name); }
         catch (Exception e) { throw new AssertionError(e); }
