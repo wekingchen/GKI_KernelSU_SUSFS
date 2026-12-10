@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private int activeTab;
     private boolean busy;
     private boolean foreground;
+    private boolean backupOnly;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ForegroundIntakeTracker tracker = new ForegroundIntakeTracker(
             new ForegroundIntakeTracker.Scheduler() {
@@ -88,6 +89,12 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (PreRebootBackup.isAce3Pro()) {
+            backupOnly = true;
+            startActivity(new Intent(this, BackupActivity.class));
+            finish();
+            return;
+        }
         store = new SecretStore(this);
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
@@ -2035,6 +2042,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        if (backupOnly) return;
         foreground = true;
         refresh();
         worker.execute(() -> {
@@ -2064,6 +2072,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (backupOnly) { super.onStop(); return; }
         foreground = false;
         stageRequest++;
         stageLoading = false;
