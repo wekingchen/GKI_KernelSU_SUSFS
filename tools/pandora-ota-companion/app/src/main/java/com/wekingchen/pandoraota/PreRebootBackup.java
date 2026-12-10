@@ -87,15 +87,22 @@ final class PreRebootBackup {
         return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9._()+-]{0,95}");
     }
 
+    private static final String UNKNOWN_TARGET = "unknown";
+
     static String aceTargetBuild(String input, String current) {
-        String value = input.trim();
-        if (!isFullAceBuild(value))
-            throw new IllegalArgumentException("请输入更新页完整 ColorOS 版本，例如 PJX110_16.0.5.1301(CN01)，不要只填 16.0.5。");
+        String value = input == null ? "" : input.trim();
         if (!isFullAceBuild(current))
             throw new IllegalArgumentException("无法核实当前 ColorOS 完整版本，暂不备份。");
+        if (value.isEmpty() || UNKNOWN_TARGET.equals(value)) return UNKNOWN_TARGET;
+        if (!(isFullAceBuild(value) || value.matches("[0-9]+(?:[.][0-9]+){1,3}")) || value.length() > 96)
+            throw new IllegalArgumentException("目标版本可留空，也可填写更新页显示的简称（如 16.0.5）。");
         if (value.equalsIgnoreCase(current))
-            throw new IllegalArgumentException("目标版本与当前系统相同，请核对更新页。");
+            throw new IllegalArgumentException("填写的完整目标版本与当前系统相同，请核对更新页。");
         return value;
+    }
+
+    static String aceTargetLabel(String value) {
+        return UNKNOWN_TARGET.equals(value) ? "目标版本未获取" : value + "（手动备注，未核实）";
     }
 
     static String targetBuildForDevice(String input, String current) {
@@ -217,10 +224,16 @@ final class PreRebootBackup {
             File checksumFile = new File(temporary, "SHA256SUMS.txt");
             writeText(checksumFile, checksums.toString());
             JSONObject manifest = new JSONObject().put("schema", schema()).put("device", deviceId())
-                    .put("running_build", current).put("target_build_user_confirmed", build)
+                    .put("running_build", current)
                     .put("running_slot", slots.running).put("target_slot", slots.target)
                     .put("target_slot_source", slots.verified ? "BOOT_CONTROL" : "OPPOSITE_SLOT_USER_CONFIRMED")
                     .put("images", images).put("sha256sums_sha256", GitHubUploader.sha256(checksumFile));
+            if (isAce3Pro()) {
+                manifest.put("target_build_label", UNKNOWN_TARGET.equals(build) ? "" : build)
+                        .put("target_build_source", UNKNOWN_TARGET.equals(build) ? "UNAVAILABLE" : "USER_LABEL_UNVERIFIED");
+                if (!UNKNOWN_TARGET.equals(build)) manifest.put("target_build_user_confirmed", build);
+                manifest.put("target_slot_source", slots.verified ? "BOOT_CONTROL" : "UPDATE_ENGINE_COMPLETED_OPPOSITE_SLOT");
+            } else manifest.put("target_build_user_confirmed", build);
             writeText(new File(temporary, "manifest.json"), manifest.toString(2) + "\n");
             if (!RootCollector.currentSlotLabel().equals(slots.running)
                     || !runningBuild().equals(current))
@@ -374,7 +387,10 @@ final class PreRebootBackup {
         try (InputStream input = new FileInputStream(new File(directory, "manifest.json"))) {
             manifest = new JSONObject(new String(readAtMost(input, 8193), StandardCharsets.UTF_8));
         }
-        String build = manifest.getString("target_build_user_confirmed");
+        String build = manifest.has("target_build_label") && isAce3Pro()
+                ? manifest.getString("target_build_label") : manifest.getString("target_build_user_confirmed");
+        if (isAce3Pro() && build.isEmpty() && "UNAVAILABLE".equals(manifest.optString("target_build_source")))
+            build = UNKNOWN_TARGET;
         String slot = manifest.getString("target_slot");
         JSONArray images = manifest.getJSONArray("images");
         if (!schema().equals(manifest.optString("schema")) || !deviceId().equals(manifest.optString("device"))
