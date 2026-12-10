@@ -43,6 +43,7 @@ public class ResponsiveBackupTest {
                     assertTrue("Version input must permit wrapping", input.getMaxLines() > 1);
                     assertTouch(a, input);
                     assertTouch(a, field(a, "installed", TextView.class));
+                    if (ace) assertEquals("Root 授权：尚未检查", field(a, "aceRootState", TextView.class).getText().toString());
                     capture(a, ace, "form");
                     Button action = field(a, "primary", Button.class);
                     action.requestRectangleOnScreen(new Rect(0, 0, action.getWidth(), action.getHeight()), true);
