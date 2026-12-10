@@ -179,4 +179,4 @@ HTTP User-Agent 的版本字段直接取构建生成的 `BuildConfig.VERSION_NAM
 截至 2026-11-30，当前设备稳定归档为 Gen8（OS4.0.8）；本 App 0.16.3-dev 的代码、签名 APK 与模拟器验证不等于下一次真实 OTA 完整验收。日常使用工作台的「本次 OTA」作为主入口，历史界面仅供追溯。
 
 ### 一加实机反馈（0.17.1-dev）
-应用显示名统一为「OTA 助手」，包名与固定签名不变。APatch 请在超级用户列表手动授权后使用检查 Root 授权按钮。完整系统版本以只读 ro.build.display.id.show / ro.build.display.id 为准；禁止使用简称或与当前版本相同的目标版本。ColorOS 实机缺少 bootctl 且 update_engine_client 不支持 --status，新增限时 --follow 状态回调查询；尚需真机确认厂商实现可用，不能获得可信状态时仍拒绝备份。四镜像实际读写校验须在真实 OTA 等待重启时完成；本助手不刷写分区。
+应用显示名统一为「OTA 助手」，包名与固定签名不变。APatch 请在超级用户列表手动授权后使用检查 Root 授权按钮。完整系统版本以只读 ro.build.display.id.show / ro.build.display.id 为准；当前完整版本自动读取；目标版本为选填备注，可填写简称或留空，不作为槽位安全证据。目标未获取时按目标槽、时间和唯一编号归档，manifest 标记 UNAVAILABLE；手动备注标记 USER_LABEL_UNVERIFIED。禁止把当前完整版本误标为目标。ColorOS 实机缺少 bootctl 且 update_engine_client 不支持 --status，新增限时 --follow 状态回调查询；实机已确认 --follow 返回 UPDATE_STATUS_IDLE (0)；真正 OTA 完成时的 UPDATE_STATUS_UPDATED_NEED_REBOOT (6) 仍待实机验证，不能获得可信状态时仍拒绝备份。四镜像实际读写校验须在真实 OTA 等待重启时完成；本助手不刷写分区。
