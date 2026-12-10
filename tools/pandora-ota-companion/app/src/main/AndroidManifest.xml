@@ -4,7 +4,7 @@
     <application
         android:allowBackup="false"
         android:usesCleartextTraffic="false"
-        android:label="Pandora OTA"
+        android:label="OTA 助手"
         android:icon="@mipmap/ic_pandora_ota"
         android:roundIcon="@mipmap/ic_pandora_ota"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
