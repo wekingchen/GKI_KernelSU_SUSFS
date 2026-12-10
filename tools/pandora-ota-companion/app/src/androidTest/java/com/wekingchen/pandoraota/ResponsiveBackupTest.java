@@ -1,6 +1,8 @@
 package com.wekingchen.pandoraota;
 
 import android.graphics.Rect;
+import android.content.Intent;
+import android.widget.ImageView;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.view.View;
@@ -38,6 +40,7 @@ public class ResponsiveBackupTest {
                 settle();
                 scenario.onActivity(a -> {
                     checkPage(a);
+                    assertHomeHeader(a, ace);
                     EditText input = field(a, "version", EditText.class);
                     assertEquals(target, input.getText().toString());
                     assertTrue("Version input must permit wrapping", input.getMaxLines() > 1);
@@ -74,10 +77,61 @@ public class ResponsiveBackupTest {
                 settle();
                 scenario.onActivity(a -> {
                     checkPage(a);
+                    assertHomeHeader(a, ace);
                     assertTrue(field(a, "slots", TextView.class).getText().toString().contains(target));
                     capture(a, ace, "review");
                 });
             }
+        }
+    }
+
+    @Test public void onePlusHistoryRetainsRealBackNavigation() {
+        try (ActivityScenario<BackupActivity> scenario = ActivityScenario.launch(BackupActivity.class)) {
+            long deadline = SystemClock.uptimeMillis() + 10000;
+            boolean[] ready = {false};
+            do {
+                scenario.onActivity(a -> ready[0] = field(a, "primary", Button.class).isEnabled());
+                if (!ready[0]) SystemClock.sleep(100);
+            } while (!ready[0] && SystemClock.uptimeMillis() < deadline);
+            assertTrue("Backup initialization did not finish", ready[0]);
+            scenario.onActivity(a -> {
+                // Presentation-only detail route: no filesystem fixture or Root operation.
+                a.setIntent(new Intent(a, BackupActivity.class).putExtra(BackupActivity.OPEN_BACKUP, "preview-only"));
+                a.buildContent(true);
+            });
+            settle();
+            scenario.onActivity(a -> {
+                Button back = field(a, "headerBack", Button.class);
+                assertNotNull(back);
+                assertEquals("返回历史备份", back.getContentDescription().toString());
+                assertEquals("备份详情", field(a, "pageTitle", TextView.class).getText().toString());
+                assertNull(field(a, "headerBrand", ImageView.class));
+                assertFullyVisible(back);
+                assertTouch(a, back);
+                assertTextFits(field(a, "pageTitle", TextView.class));
+                back.performClick();
+            });
+            settle();
+            assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.getState());
+        }
+    }
+
+    private static void assertHomeHeader(BackupActivity a, boolean ace) {
+        TextView title = field(a, "pageTitle", TextView.class);
+        Button back = field(a, "headerBack", Button.class);
+        ImageView brand = field(a, "headerBrand", ImageView.class);
+        if (ace) {
+            assertEquals("OTA 助手", title.getText().toString());
+            assertNull("OnePlus home must not have a redundant back button", back);
+            assertNotNull(brand);
+            assertFullyVisible(brand);
+            checkTree((View) title.getParent().getParent());
+        } else {
+            assertEquals("重启前备份", title.getText().toString());
+            assertNotNull(back);
+            assertNull(brand);
+            assertFullyVisible(back);
+            assertTouch(a, back);
         }
     }
 
