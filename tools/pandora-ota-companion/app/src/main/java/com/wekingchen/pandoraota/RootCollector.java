@@ -201,7 +201,7 @@ final class RootCollector {
                 throw new RootAccessException("等待 Root 授权超时。" + rootHelp(ace));
             }
             String output = readLimited(p.getInputStream(), 4096);
-            if (p.exitValue() != 0 || !java.util.regex.Pattern.compile("(?:^|\\\\s)uid=0(?:\\\\(|\\\\s|$)").matcher(output).find())
+            if (p.exitValue() != 0 || !java.util.regex.Pattern.compile("(?m)^uid=0(?:[(]|[ ]|$)").matcher(output.trim()).find())
                 throw new RootAccessException(rootFailure(ace, false));
             return output.trim();
         } finally {
