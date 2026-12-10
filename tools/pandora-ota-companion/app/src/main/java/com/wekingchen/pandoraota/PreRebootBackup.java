@@ -53,6 +53,58 @@ final class PreRebootBackup {
 
     private PreRebootBackup() {}
 
+    // Exact model allowlist; never enable local backup merely by brand.
+    static boolean isAce3ProModel(String model, String device, String product) {
+        return "PJX110".equalsIgnoreCase(model) || "PJX110".equalsIgnoreCase(device)
+                || "PJX110".equalsIgnoreCase(product);
+    }
+
+    static boolean isAce3Pro() {
+        return !RootCollector.isPandora() && isAce3ProModel(android.os.Build.MODEL,
+                android.os.Build.DEVICE, android.os.Build.PRODUCT);
+    }
+
+    private static String deviceId() { return isAce3Pro() ? "PJX110" : "pandora"; }
+    private static String prefix() { return isAce3Pro() ? "pjx110-original-" : "pandora-original-"; }
+    private static String schema() { return isAce3Pro() ? "pjx110-pre-reboot-v1" : "pandora-pre-reboot-v1"; }
+
+    static String runningBuild() {
+        return isAce3Pro() ? android.os.Build.VERSION.INCREMENTAL.trim() : RootCollector.currentOsVersion();
+    }
+
+    static boolean validAceBuild(String value) {
+        return value != null && value.matches("[A-Za-z0-9][A-Za-z0-9._()+-]{0,95}");
+    }
+
+    static String aceTargetBuild(String input, String current) {
+        String value = input.trim();
+        if (!validAceBuild(value) || value.equalsIgnoreCase(current))
+            throw new IllegalArgumentException("请输入更新器显示的新 ColorOS 版本（不能与当前版本相同）。");
+        return value;
+    }
+
+    static String targetBuildForDevice(String input, String current) {
+        return isAce3Pro() ? aceTargetBuild(input, current) : targetBuild(input, current);
+    }
+
+    static Slots resolveAceSlots(String running, String reported, String status) throws IOException {
+        Slots slots = resolveSlots(running, reported);
+        // An unavailable status command is not evidence of completion. Require
+        // a verified next slot AND the user checkbox, or explicit update-engine completion.
+        boolean completed = false;
+        for (String line : status.split("\\R")) {
+            if (line.startsWith("CURRENT_OP=")) {
+                if (!line.equals("CURRENT_OP=UPDATED_NEED_REBOOT")
+                        && !line.equals("CURRENT_OP=UPDATE_STATUS_UPDATED_NEED_REBOOT"))
+                    throw new IOException("更新服务尚未确认等待重启。");
+                completed = true;
+            }
+        }
+        if (!slots.verified && !completed)
+            throw new IOException("无法核实 OTA 目标槽或等待重启状态，暂不备份。");
+        return slots;
+    }
+
     static String targetBuild(String input, String current) {
         String build = input.trim().toUpperCase(Locale.ROOT);
         if (!build.startsWith("OS")) build = "OS" + build;
@@ -73,12 +125,13 @@ final class PreRebootBackup {
     }
 
     static Slots inspectSlots() throws Exception {
-        if (!RootCollector.isPandora()) throw new IOException("仅支持小米 17 Pro（pandora）。");
+        if (!RootCollector.isPandora() && !isAce3Pro()) throw new IOException("不支持当前设备。");
         RootCollector.checkRoot();
         String running = RootCollector.currentSlotLabel();
         String next = rootQuery("bootctl get-active-boot-slot");
         String reported = "0".equals(next) ? "A" : "1".equals(next) ? "B" : next;
         String status = rootQuery("update_engine_client --status");
+        if (isAce3Pro()) return resolveAceSlots(running, reported, status);
         for (String line : status.split("\\R")) {
             if (line.startsWith("CURRENT_OP=") && !line.contains("UPDATED_NEED_REBOOT"))
                 throw new IOException("更新服务尚未确认等待重启。请返回更新器检查安装状态。");
@@ -88,10 +141,10 @@ final class PreRebootBackup {
 
     static synchronized Record save(Context context, String sourceBuild, String newBuild, Slots confirmed,
                                     Progress progress) throws Exception {
-        String current = RootCollector.currentOsVersion();
-        if (!RootCollector.isValidHyperOsBuild(current) || !sourceBuild.equals(current))
+        String current = runningBuild();
+        if (!(isAce3Pro() ? validAceBuild(current) : RootCollector.isValidHyperOsBuild(current)) || !sourceBuild.equals(current))
             throw new IOException("当前系统版本未核实或已改变，请重新检查。");
-        String build = targetBuild(newBuild, current);
+        String build = targetBuildForDevice(newBuild, current);
         Slots slots = inspectSlots();
         if (!slots.running.equals(confirmed.running) || !slots.target.equals(confirmed.target)
                 || confirmed.verified && !slots.verified)
@@ -123,16 +176,22 @@ final class PreRebootBackup {
             }
             File checksumFile = new File(temporary, "SHA256SUMS.txt");
             writeText(checksumFile, checksums.toString());
-            JSONObject manifest = new JSONObject().put("schema", "pandora-pre-reboot-v1").put("device", "pandora")
+            JSONObject manifest = new JSONObject().put("schema", schema()).put("device", deviceId())
                     .put("running_build", current).put("target_build_user_confirmed", build)
                     .put("running_slot", slots.running).put("target_slot", slots.target)
                     .put("target_slot_source", slots.verified ? "BOOT_CONTROL" : "OPPOSITE_SLOT_USER_CONFIRMED")
                     .put("images", images).put("sha256sums_sha256", GitHubUploader.sha256(checksumFile));
             writeText(new File(temporary, "manifest.json"), manifest.toString(2) + "\n");
             if (!RootCollector.currentSlotLabel().equals(slots.running)
-                    || !RootCollector.currentOsVersion().equals(current))
+                    || !runningBuild().equals(current))
                 throw new IOException("备份期间运行的系统或槽位已变化。");
-            File destination = new File(root, "pandora-original-" + build + "-" + slots.target
+            if (isAce3Pro()) {
+                Slots after = inspectSlots();
+                if (!after.running.equals(slots.running) || !after.target.equals(slots.target)
+                        || slots.verified && !after.verified)
+                    throw new IOException("备份期间 OTA 槽位状态已变化。");
+            }
+            File destination = new File(root, prefix() + build + "-" + slots.target
                     + "-" + System.currentTimeMillis() + "-" + id.substring(0, 8));
             if (!temporary.renameTo(destination)) throw new IOException("无法提交本地备份。");
             success = true;
@@ -186,7 +245,7 @@ final class PreRebootBackup {
 
     private static File[] directories(Context context) throws IOException {
         File[] records = directory(context).listFiles(file -> file.isDirectory()
-                && file.getName().startsWith("pandora-original-"));
+                && file.getName().startsWith(prefix()));
         if (records == null) return new File[0];
         Arrays.sort(records, Comparator.comparingLong(File::lastModified).reversed());
         return records;
@@ -205,6 +264,7 @@ final class PreRebootBackup {
     }
 
     static boolean usedByCurrentTask(Context context, Record record) {
+        if (isAce3Pro()) return false;
         SecretStore.OtaTask task = new SecretStore(context).otaTask();
         return task != null && task.backup.equals(record.directory.getName());
     }
@@ -247,7 +307,7 @@ final class PreRebootBackup {
         List<Record> records = new ArrayList<>();
         try {
             File root = directory(context).getCanonicalFile();
-            File[] removed = root.listFiles(file -> file.getName().startsWith(".deleted-pandora-original-"));
+            File[] removed = root.listFiles(file -> file.getName().startsWith(".deleted-" + prefix()));
             if (removed != null) {
                 for (File folder : removed) {
                     try { cleanDeletedDirectory(folder); }
@@ -277,8 +337,8 @@ final class PreRebootBackup {
         String build = manifest.getString("target_build_user_confirmed");
         String slot = manifest.getString("target_slot");
         JSONArray images = manifest.getJSONArray("images");
-        if (!"pandora-pre-reboot-v1".equals(manifest.optString("schema")) || !"pandora".equals(manifest.optString("device"))
-                || !RootCollector.isValidHyperOsBuild(build) || (!"A".equals(slot) && !"B".equals(slot))
+        if (!schema().equals(manifest.optString("schema")) || !deviceId().equals(manifest.optString("device"))
+                || !(isAce3Pro() ? validAceBuild(build) : RootCollector.isValidHyperOsBuild(build)) || (!"A".equals(slot) && !"B".equals(slot))
                 || images.length() != PARTITIONS.length) throw new IOException("本地备份清单无效。");
         for (int i = 0; i < PARTITIONS.length; i++) {
             JSONObject entry = images.getJSONObject(i);
@@ -297,7 +357,7 @@ final class PreRebootBackup {
     }
 
     private static android.content.SharedPreferences backupExports(Context context) {
-        return context.getSharedPreferences("pre_reboot_backups", Context.MODE_PRIVATE);
+        return context.getSharedPreferences(isAce3Pro() ? "pjx110_pre_reboot_backups" : "pre_reboot_backups", Context.MODE_PRIVATE);
     }
 
     static boolean wasExported(Context context, Record record) {
@@ -393,7 +453,7 @@ final class PreRebootBackup {
     private static String fileName(String part, String slot) { return part + "_" + slot.toLowerCase(Locale.ROOT) + ".img"; }
 
     private static File directory(Context context) throws IOException {
-        File directory = new File(context.getFilesDir(), "pre-reboot-backups");
+        File directory = new File(context.getFilesDir(), isAce3Pro() ? "pjx110-pre-reboot-backups" : "pre-reboot-backups");
         if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("无法打开本地备份目录。");
         return directory;
     }
