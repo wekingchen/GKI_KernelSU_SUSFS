@@ -117,7 +117,7 @@ public class ResponsiveBackupTest {
         for (int i = 0; i < layout.getLineCount(); i++) {
             assertEquals("Ellipsized text: " + view.getText(), 0, layout.getEllipsisCount(i));
             assertTrue("Text wider than available width: " + view.getText(),
-                    layout.getLineWidth(i) <= layout.getWidth() + 2);
+                    layout.getLineMax(i) <= layout.getWidth() + 2);
         }
         assertTrue("Text clipped vertically: " + view.getText(),
                 layout.getHeight() <= view.getHeight() - view.getCompoundPaddingTop() - view.getCompoundPaddingBottom() + 2);
