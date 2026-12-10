@@ -1,6 +1,6 @@
 # Pandora OTA 助手：当前使用说明
 
-当前开发版本 **0.17.1-dev**（versionCode 42）。仓库默认分支 dev。自动识别 Xiaomi 17 Pro / pandora（完整 OTA 适配）和一加 Ace 3 Pro / PJX110（仅本地重启前四镜像备份）。开发接手见 [AI 开发交接](../../docs/ai-development-handoff.md)。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
+当前开发版本 **0.17.2-dev**（versionCode 42）。仓库默认分支 dev。自动识别 Xiaomi 17 Pro / pandora（完整 OTA 适配）和一加 Ace 3 Pro / PJX110（仅本地重启前四镜像备份）。开发接手见 [AI 开发交接](../../docs/ai-development-handoff.md)。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
 
 App 的范围：重启前目标槽四镜像本地只读备份、重启后的常规 OTA 只读采集、GitHub 上传与接收跟踪、在手机填写原真机反馈工作流，以及仅在 ABI 阻断时按需执行的引导式只读诊断补采。电脑负责 fastboot boot；App 不执行 fastboot/flash、重启、切 slot 或分区写入，也不会自动晋升 LKG。
 
@@ -180,3 +180,7 @@ HTTP User-Agent 的版本字段直接取构建生成的 `BuildConfig.VERSION_NAM
 
 ### 一加实机反馈（0.17.1-dev）
 应用显示名统一为「OTA 助手」，包名与固定签名不变。APatch 请在超级用户列表手动授权后使用检查 Root 授权按钮。完整系统版本以只读 ro.build.display.id.show / ro.build.display.id 为准；当前完整版本自动读取；目标版本为选填备注，可填写简称或留空，不作为槽位安全证据。目标未获取时按目标槽、时间和唯一编号归档，manifest 标记 UNAVAILABLE；手动备注标记 USER_LABEL_UNVERIFIED。禁止把当前完整版本误标为目标。ColorOS 实机缺少 bootctl 且 update_engine_client 不支持 --status，新增限时 --follow 状态回调查询；实机已确认 --follow 返回 UPDATE_STATUS_IDLE (0)；真正 OTA 完成时的 UPDATE_STATUS_UPDATED_NEED_REBOOT (6) 仍待实机验证，不能获得可信状态时仍拒绝备份。四镜像实际读写校验须在真实 OTA 等待重启时完成；本助手不刷写分区。
+
+### 一加首页与真机基础验收（2026-12-10）
+0.17.1-dev 已在 PJX110 实机显示完整系统版本 PJX110_16.0.5.1301(CN01)、当前槽 A、Root 授权已通过，目标备注选填界面正常；实机照片证明基本布局正常。--follow 的 IDLE 状态已实机确认；尚未发生真实待重启 OTA，四镜像读取、校验、导出及 APatch 修补前备份的完整链路仍待验收。
+0.17.2-dev（versionCode 43）仅精修一加首页视觉：使用与小米工作台一致的品牌图标、OTA 助手标题和浅色渐变，副标题为重启前备份；移除无意义的首页返回按钮，历史备份详情保留真实返回操作，系统返回行为不变。增加双机型布局与真实返回导航回归，不修改槽位、Root、备份逻辑或小米工作台。该版本须重新通过固定签名与模拟器测试，不能将 0.17.1 的实机截图当作 0.17.2 的实机验收。
