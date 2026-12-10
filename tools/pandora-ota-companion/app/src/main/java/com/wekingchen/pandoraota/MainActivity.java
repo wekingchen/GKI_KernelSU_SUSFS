@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private int activeTab;
     private boolean busy;
     private boolean foreground;
+    private boolean backupOnly;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ForegroundIntakeTracker tracker = new ForegroundIntakeTracker(
             new ForegroundIntakeTracker.Scheduler() {
@@ -88,6 +89,12 @@ public final class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (PreRebootBackup.isAce3Pro()) {
+            backupOnly = true;
+            startActivity(new Intent(this, BackupActivity.class));
+            finish();
+            return;
+        }
         store = new SecretStore(this);
         getWindow().setStatusBarColor(BACKGROUND);
         getWindow().setNavigationBarColor(BACKGROUND);
@@ -118,7 +125,7 @@ public final class MainActivity extends Activity {
 
         ImageView brand = new ImageView(this);
         brand.setImageResource(R.drawable.ic_pandora_ota);
-        brand.setContentDescription("Pandora OTA");
+        brand.setContentDescription("OTA 助手");
         brand.setScaleType(ImageView.ScaleType.FIT_CENTER);
         appBar.addView(brand, new LinearLayout.LayoutParams(dp(34), dp(34)));
 
@@ -126,7 +133,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, -2, 1);
         brandParams.leftMargin = dp(10);
         appBar.addView(brandCopy, brandParams);
-        brandCopy.addView(text("Pandora OTA", 19, INK, true));
+        brandCopy.addView(text("OTA 助手", 19, INK, true));
 
         statusBanner = new LinearLayout(this);
         statusBanner.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -399,11 +406,11 @@ public final class MainActivity extends Activity {
 
         LinearLayout aboutRow = settingRow(R.drawable.ic_pandora_ota, true);
         TextView aboutSub = (TextView) aboutRow.getChildAt(1);
-        renderSettingRow(aboutSub, "关于 Pandora OTA",
+        renderSettingRow(aboutSub, "关于 OTA 助手",
                 "版本 " + getAppVersion() + " · Xiaomi 17 Pro");
         aboutCard.addView(aboutRow);
         aboutRow.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setTitle("Pandora OTA")
+                .setTitle("OTA 助手")
                 .setMessage("版本 " + getAppVersion()
                         + "\n\n仅适用于 Xiaomi 17 Pro · pandora。原始 init_boot.img 请从同版本 OTA 离线保存；应用内采集的是 Root 后快照。")
                 .setPositiveButton("关闭", null)
@@ -2035,6 +2042,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        if (backupOnly) return;
         foreground = true;
         refresh();
         worker.execute(() -> {
@@ -2064,6 +2072,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
+        if (backupOnly) { super.onStop(); return; }
         foreground = false;
         stageRequest++;
         stageLoading = false;

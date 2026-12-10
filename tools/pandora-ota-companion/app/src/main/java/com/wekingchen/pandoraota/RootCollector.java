@@ -45,7 +45,7 @@ final class RootCollector {
         return "未知";
     }
 
-    private static String readProperty(String key) {
+    static String readProperty(String key) {
         Process p = null;
         try {
             p = new ProcessBuilder("getprop", key).redirectErrorStream(true).start();
@@ -172,25 +172,37 @@ final class RootCollector {
         return identity;
     }
 
+    static final class RootAccessException extends IOException {
+        RootAccessException(String message) { super(message); }
+    }
+
+    static String rootHelp(boolean ace) {
+        return ace ? "请打开 APatch → 超级用户，找到「OTA 助手」并手动授权，然后返回重新检查。"
+                : "请打开 KernelSU 或当前 Root 管理器，为「OTA 助手」授予超级用户权限，然后重新检查。";
+    }
+
+    static String rootFailure(boolean ace, boolean missing) {
+        return (missing ? "当前应用无法调用 su（可能尚未授权或 Root 未生效）。" : "当前应用未获得 Root 权限。")
+                + rootHelp(ace);
+    }
+
     static String checkRoot() throws Exception {
-        // Root Manager might show an interactive prompt or reject this app's UID.
-        // Always bound the wait: a hung su must not lock the UI worker indefinitely.
-        Process p = new ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start();
+        boolean ace = PreRebootBackup.isAce3Pro();
+        Process p;
+        try {
+            p = new ProcessBuilder("su", "-c", "id").redirectErrorStream(true).start();
+        } catch (IOException e) {
+            throw new RootAccessException(rootFailure(ace, true));
+        }
         try {
             if (!p.waitFor(45, TimeUnit.SECONDS)) {
                 p.destroyForcibly();
                 p.waitFor();
-                throw new IllegalStateException(
-                        "等待 Root 授权超过 45 秒。请在 Root 管理器中检查本应用的超级用户授权");
+                throw new RootAccessException("等待 Root 授权超时。" + rootHelp(ace));
             }
             String output = readLimited(p.getInputStream(), 4096);
-            int rc = p.exitValue();
-            if (rc != 0 || !output.contains("uid=0")) {
-                String reason = output.trim();
-                if (reason.length() > 180) reason = reason.substring(0, 180);
-                throw new IllegalStateException("当前应用未获得 Root（退出码 " + rc + "）"
-                        + (reason.isEmpty() ? "；请查看 Root 管理器的应用授权" : "：" + reason));
-            }
+            if (p.exitValue() != 0 || !java.util.regex.Pattern.compile("(?m)^uid=0(?:[(]|[ ]|$)").matcher(output.trim()).find())
+                throw new RootAccessException(rootFailure(ace, false));
             return output.trim();
         } finally {
             p.destroy();

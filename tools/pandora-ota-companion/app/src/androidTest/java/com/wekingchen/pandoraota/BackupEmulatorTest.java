@@ -125,6 +125,55 @@ public class BackupEmulatorTest {
         assertThrows(IOException.class, () -> PreRebootBackup.resolveSlots("未知", "B"));
     }
 
+    @Test public void ace3ProProfileDoesNotMatchOtherModels() {
+        assertTrue(PreRebootBackup.isAce3ProModel("PJX110", "unknown", "unknown"));
+        assertTrue(PreRebootBackup.isAce3ProModel("other", "pjx110", "unknown"));
+        assertFalse(PreRebootBackup.isAce3ProModel("OnePlus", "unknown", "unknown"));
+        assertFalse(PreRebootBackup.isAce3ProModel("Xiaomi 17 Pro", "pandora", "pandora"));
+        assertFalse(PreRebootBackup.isAce3ProModel("PJX110-test", "", ""));
+    }
+
+    @Test public void colorOsIdentityAndLiveCallbackMatchDeviceEvidence() throws Exception {
+        String current = "PJX110_16.0.5.1301(CN01)";
+        assertEquals(current, PreRebootBackup.aceRunningBuild(current, "U.1161b4b_1510d9c_1510d9a"));
+        assertEquals(current, PreRebootBackup.aceRunningBuild("", current));
+        assertEquals("未知版本", PreRebootBackup.aceRunningBuild("16.0.5", "U.1161b4b"));
+        assertEquals("16.0.5", PreRebootBackup.aceTargetBuild("16.0.5", current));
+        assertEquals("unknown", PreRebootBackup.aceTargetBuild("", current));
+        assertEquals("unknown", PreRebootBackup.aceTargetBuild("unknown", current));
+        assertEquals("目标版本未获取", PreRebootBackup.aceTargetLabel("unknown"));
+        assertTrue(PreRebootBackup.aceTargetLabel("16.0.5").contains("未核实"));
+        assertThrows(IllegalArgumentException.class, () -> PreRebootBackup.aceTargetBuild("", "未知版本"));
+        assertThrows(IllegalArgumentException.class, () -> PreRebootBackup.aceTargetBuild(current, current));
+        assertEquals("CURRENT_OP=UPDATED_NEED_REBOOT", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(UPDATED_NEED_REBOOT (6), 1)"));
+        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(IDLE (0), 0)"));
+        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("[INFO:update_engine_client_android.cc(96)] onStatusUpdate(UPDATE_STATUS_IDLE (0), 0)"));
+        assertEquals("CURRENT_OP=UPDATED_NEED_REBOOT", PreRebootBackup.aceFollowStatus("[INFO:update_engine_client_android.cc(96)] onStatusUpdate(UPDATE_STATUS_UPDATED_NEED_REBOOT (6), 1)"));
+        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(UPDATED_NEED_REBOOT (5), 1)"));
+        assertEquals("", PreRebootBackup.aceFollowStatus("ERROR: unknown command line flag 'follow'"));
+        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("onStatusUpdate(UPDATED_NEED_REBOOT (6), 1)\nonStatusUpdate(IDLE (0), 0)"));
+        assertTrue(RootCollector.rootFailure(true, true).contains("APatch"));
+        assertTrue(RootCollector.rootFailure(true, false).contains("手动授权"));
+        assertTrue(RootCollector.rootHelp(false).contains("KernelSU"));
+    }
+
+    @Test public void ace3ProBuildAndSlotChecksFailClosed() throws Exception {
+        assertEquals("PJX110_16.0.5.1401(CN01)",
+                PreRebootBackup.aceTargetBuild(" PJX110_16.0.5.1401(CN01) ", "PJX110_16.0.5.1301(CN01)"));
+        assertThrows(IllegalArgumentException.class,
+                () -> PreRebootBackup.aceTargetBuild("../boot", "old"));
+        assertThrows(IllegalArgumentException.class,
+                () -> PreRebootBackup.aceTargetBuild("same", "same"));
+        assertTrue(PreRebootBackup.resolveAceSlots("A", "B", "").verified);
+        assertEquals("A", PreRebootBackup.resolveAceSlots("B", "", "CURRENT_OP=UPDATED_NEED_REBOOT").target);
+        assertFalse(PreRebootBackup.resolveAceSlots("B", "", "CURRENT_OP=UPDATED_NEED_REBOOT").verified);
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("A", "", ""));
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("A", "A", "CURRENT_OP=UPDATED_NEED_REBOOT"));
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("A", "B", "CURRENT_OP=IDLE"));
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("A", "B", "CURRENT_OP=UPDATED_NEED_REBOOT_WRONG"));
+        assertThrows(IOException.class, () -> PreRebootBackup.resolveAceSlots("未知", "B", "CURRENT_OP=UPDATED_NEED_REBOOT"));
+    }
+
     @Test public void newBuildAndSoftwareRevisionAreSeparate() {
         String current = "OS4.0.6.0.XBLCNXM";
         assertEquals("OS4.0.8.0.XBLCNXM", PreRebootBackup.targetBuild("4.0.8.0.XBLCNXM", current));
@@ -260,7 +309,7 @@ public class BackupEmulatorTest {
         }
     }
 
-    private static File backupFixture(Context context, String source, String target) throws Exception {
+    static File backupFixture(Context context, String source, String target) throws Exception {
         File root = new File(context.getFilesDir(), "pre-reboot-backups");
         assertTrue(root.isDirectory() || root.mkdirs());
         File folder = new File(root, "pandora-original-test-" + java.util.UUID.randomUUID());
@@ -287,7 +336,7 @@ public class BackupEmulatorTest {
         else store.saveOtaTask(prior);
     }
 
-    private static void removeFixture(Context context, File folder) {
+    static void removeFixture(Context context, File folder) {
         File[] files = folder.listFiles();
         if (files != null) for (File file : files) file.delete();
         folder.delete();

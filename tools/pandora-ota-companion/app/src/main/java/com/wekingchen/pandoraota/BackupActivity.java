@@ -27,23 +27,29 @@ import java.util.concurrent.Executors;
 public final class BackupActivity extends Activity {
     static final String START_TASK = "start_ota_task";
     static final String OPEN_BACKUP = "open_ota_backup";
-    private static final int EXPORT = 201;
+    private static final int EXPORT = 201, HISTORY = 202;
     private static final int BG = Color.rgb(247, 249, 253), INK = Color.rgb(24, 34, 53);
-    private static final int MUTED = Color.rgb(112, 124, 145), BLUE = Color.rgb(35, 105, 230);
+    private static final int MUTED = OtaUi.MUTED, BLUE = Color.rgb(35, 105, 230);
     private static final int LIGHT_BLUE = Color.rgb(233, 241, 255), WARNING = Color.rgb(173, 86, 45);
 
     private enum Step { FORM, REVIEW, SAVED }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private LinearLayout form, review, saved;
+    private LinearLayout form, review, saved, header;
+    private AlertDialog historyDialog, deleteDialog;
+    private TextView pageTitle, aceRootState;
+    private Button headerBack;
+    private ImageView headerBrand;
+    private ScrollView scroll;
     private EditText version;
     private CheckBox installed;
     private TextView slots, summary, status, secondary;
-    private Button primary, deleteBackup;
+    private Button primary, deleteBackup, aceHistory, aceRoot;
     private ProgressBar progress;
     private PreRebootBackup.Record record;
     private Step step = Step.FORM;
     private boolean busy, transferring;
+    private final boolean ace = PreRebootBackup.isAce3Pro();
     private String runningBuild, targetBuild, exportName;
     private PreRebootBackup.Slots confirmedSlots;
 
@@ -57,52 +63,72 @@ public final class BackupActivity extends Activity {
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
                 | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
+        buildContent(ace);
+        if (exportName == null) loadRecent();
+    }
+
+    // Presentation is separate from the immutable real-device authorization profile.
+    // Instrumentation can exercise both layouts without granting a different device access.
+    void buildContent(boolean acePresentation) {
         LinearLayout shell = column();
-        shell.setBackgroundColor(BG);
+        boolean aceHome = acePresentation && !getIntent().hasExtra(OPEN_BACKUP);
+        if (aceHome) {
+            shell.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{Color.rgb(251, 253, 255), Color.rgb(244, 248, 255), Color.rgb(251, 253, 255)}));
+        } else shell.setBackgroundColor(BG);
         setContentView(shell);
         if (Build.VERSION.SDK_INT >= 35) shell.setOnApplyWindowInsetsListener((view, insets) -> {
-            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
-            shell.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            int ime = insets.getInsets(WindowInsets.Type.ime()).bottom;
+            shell.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, ime));
             return insets;
         });
 
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(12), dp(8), dp(18), dp(8));
-        shell.addView(top, new LinearLayout.LayoutParams(-1, -2));
-        Button back = button("返回", false);
-        back.setContentDescription("返回工作台");
-        top.addView(back, new LinearLayout.LayoutParams(-2, -2));
-        back.setOnClickListener(v -> { if (!busy) finish(); });
-        TextView title = text("重启前备份", 20, INK, true);
-        title.setPadding(dp(12), 0, 0, 0);
-        top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        header = new LinearLayout(this);
+        shell.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        renderHeader(acePresentation);
 
-        ScrollView scroll = new ScrollView(this);
+        scroll = new ScrollView(this);
+        scroll.setClipToPadding(false);
         scroll.setFillViewport(true);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout body = column();
-        body.setPadding(dp(OtaUi.PAGE_INSET), dp(8), dp(OtaUi.PAGE_INSET), dp(30));
+        body.setPadding(dp(OtaUi.PAGE_INSET), dp(aceHome ? 2 : 8), dp(OtaUi.PAGE_INSET), dp(aceHome ? 36 : 30));
         scroll.addView(body);
 
+        aceRootState = null;
+        if (acePresentation) {
+            LinearLayout identity = card(body, "一加 Ace 3 Pro");
+            identity.addView(text("PJX110 · 本地备份模式", 13, MUTED, false), space(6));
+            identity.addView(text("当前系统：" + PreRebootBackup.runningBuild(), 13, INK, false), space(10));
+            identity.addView(text("当前运行槽：" + RootCollector.currentSlotLabel(), 13, INK, false), space(4));
+            aceRootState = text("Root 授权：尚未检查", 13, MUTED, true);
+            identity.addView(aceRootState, space(8));
+        }
         form = card(body, "确认 OTA 已安装");
-        form.addView(text("小米更新器显示「立即重启」后，先在这里备份。", 13, MUTED, false), space(8));
-        form.addView(text("更新页上的目标系统版本", 13, INK, true), space(16));
+        form.addView(text(acePresentation ? "ColorOS 安装完成后，先备份，再修补另一槽。仅在本机保存，不上传、不刷写。" : "小米更新器显示「立即重启」后，先在这里备份。", 13, MUTED, false), space(8));
+        form.addView(text(acePresentation ? "目标版本备注（选填）" : "更新页上的目标系统版本", 13, INK, true), space(16));
         version = new EditText(this);
-        version.setSingleLine(true);
+        version.setSingleLine(false);
+        version.setHorizontallyScrolling(false);
+        version.setMaxLines(4);
+        version.setMinHeight(dp(OtaUi.TOUCH));
         version.setId(101);
-        version.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        version.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         version.setTextSize(14);
         version.setTextColor(INK);
-        version.setHint("例如 OS4.0.8.0.XBLCNXM");
+        version.setHint(acePresentation ? "可留空，例如 16.0.5" : "例如 OS4.0.8.0.XBLCNXM");
         version.setHintTextColor(MUTED);
         version.setPadding(dp(13), dp(11), dp(13), dp(11));
         version.setBackground(round(LIGHT_BLUE, 12));
         form.addView(version, space(7));
+        if (acePresentation) form.addView(text("当前版本自动读取；新版本无法确认时，按目标槽和备份时间归档。", 12, MUTED, false), space(6));
         installed = new CheckBox(this);
         installed.setId(102);
-        installed.setText("更新器已显示「立即重启」，目标槽镜像还未修补");
-        installed.setTextSize(13);
+        installed.setText(acePresentation ? "OTA 已安装完成、未重启，且尚未用 APatch 修补目标槽" : "更新器已显示「立即重启」，目标槽镜像还未修补");
+        installed.setTextSize(14);
+        installed.setMinHeight(dp(OtaUi.TOUCH));
+        installed.setPadding(dp(2), dp(6), dp(2), dp(6));
         installed.setTextColor(INK);
         installed.setButtonTintList(ColorStateList.valueOf(BLUE));
         form.addView(installed, space(12));
@@ -110,7 +136,11 @@ public final class BackupActivity extends Activity {
         review = card(body, "核对运行槽和目标槽");
         slots = text("", 14, INK, false);
         review.addView(slots, space(12));
-        review.addView(text("将保存 boot、init_boot、vendor_boot 和 dtbo 四个镜像。", 13, MUTED, false), space(12));
+        review.addView(text("将保存以下四个镜像", 13, MUTED, false), space(12));
+        for (String partition : new String[]{"boot", "init_boot", "vendor_boot", "dtbo"}) {
+            TextView item = text(partition + ".img", 13, INK, false);
+            review.addView(item, space(4));
+        }
 
         saved = card(body, "四个镜像已校验");
         summary = text("", 14, INK, false);
@@ -141,9 +171,99 @@ public final class BackupActivity extends Activity {
         deleteBackup = button("删除本地备份", false);
         deleteBackup.setTextColor(OtaUi.actionText(WARNING));
         body.addView(deleteBackup, space(8));
+        aceHistory = null;
+        aceRoot = null;
+        if (acePresentation && !getIntent().hasExtra(OPEN_BACKUP)) {
+            aceHistory = button("历史备份", false);
+            body.addView(aceHistory, space(8));
+            aceHistory.setOnClickListener(v -> showAceHistory());
+            aceRoot = button("检查 Root 授权", false);
+            body.addView(aceRoot, space(8));
+            aceRoot.setOnClickListener(v -> run("正在检查 APatch Root 授权…", false, () -> {
+                checkAceRoot();
+                return "Root 授权正常。请在 OTA 安装完成后再备份。";
+            }));
+        }
         deleteBackup.setOnClickListener(v -> confirmDeleteBackup());
         showStep(Step.FORM);
-        if (exportName == null) loadRecent();
+        shell.requestApplyInsets();
+    }
+
+    // Presentation-only: permits UI tests to exercise the OnePlus header on the
+    // emulator without changing the device identity, record store or launch Intent.
+    void renderHeader(boolean acePresentation) {
+        LinearLayout top = header;
+        top.removeAllViews();
+        boolean aceHome = acePresentation && !getIntent().hasExtra(OPEN_BACKUP);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(aceHome ? OtaUi.PAGE_INSET : 12), dp(aceHome ? 7 : 8), dp(OtaUi.PAGE_INSET), dp(aceHome ? 7 : 8));
+        top.setMinimumHeight(0);
+        headerBack = null;
+        headerBrand = null;
+        if (aceHome) {
+            // Same visual language as MainActivity's workbench, with no false navigation.
+            top.setMinimumHeight(dp(58));
+            headerBrand = new ImageView(this);
+            headerBrand.setImageResource(R.drawable.ic_pandora_ota);
+            headerBrand.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            headerBrand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            top.addView(headerBrand, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            LinearLayout brandCopy = column();
+            LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, -2, 1);
+            brandParams.leftMargin = dp(10);
+            top.addView(brandCopy, brandParams);
+            pageTitle = text("OTA 助手", 19, INK, true);
+            brandCopy.addView(pageTitle, new LinearLayout.LayoutParams(-1, -2));
+            brandCopy.addView(text("重启前备份", 12, MUTED, false), new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            headerBack = button("返回", false);
+            headerBack.setContentDescription(acePresentation ? "返回历史备份" : "返回工作台");
+            top.addView(headerBack, new LinearLayout.LayoutParams(-2, -2));
+            headerBack.setOnClickListener(v -> { if (!busy) finish(); });
+            pageTitle = text(acePresentation ? "备份详情" : "重启前备份", 20, INK, true);
+            pageTitle.setPadding(dp(12), 0, 0, 0);
+            top.addView(pageTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+
+    }
+
+    private void checkAceRoot() throws Exception {
+        try {
+            RootCollector.checkRoot();
+            runOnUiThread(() -> setAceRootState("Root 授权：已通过", Color.rgb(27, 112, 77)));
+        } catch (RootCollector.RootAccessException e) {
+            runOnUiThread(() -> setAceRootState("Root 授权：未通过", WARNING));
+            throw e;
+        }
+    }
+
+    private void setAceRootState(String value, int color) {
+        if (isDestroyed() || aceRootState == null) return;
+        aceRootState.setText(value);
+        aceRootState.setTextColor(color);
+    }
+
+    private void showAceHistory() {
+        if (busy) return;
+        run("正在读取历史备份…", false, () -> {
+            java.util.List<PreRebootBackup.Record> records = PreRebootBackup.list(this);
+            String[] labels = new String[records.size()];
+            for (int i = 0; i < labels.length; i++) {
+                PreRebootBackup.Record item = records.get(i);
+                labels[i] = PreRebootBackup.aceTargetLabel(item.build) + " · 槽 " + item.target + "\n" + item.exportName();
+            }
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("历史备份");
+                if (labels.length == 0) dialog.setMessage("暂无备份。");
+                else dialog.setItems(labels, (d, index) -> startActivityForResult(new Intent(this, BackupActivity.class)
+                        .putExtra(OPEN_BACKUP, records.get(index).directory.getName()), HISTORY));
+                historyDialog = dialog.setNegativeButton("关闭", null).create();
+                historyDialog.setOnDismissListener(d -> historyDialog = null);
+                historyDialog.show();
+            });
+            return "";
+        });
     }
 
     private void loadRecent() {
@@ -157,7 +277,7 @@ public final class BackupActivity extends Activity {
             boolean explicit = requested != null;
             PreRebootBackup.Record recent = requested == null
                     ? PreRebootBackup.latest(this) : PreRebootBackup.find(this, requested);
-            String current = RootCollector.currentOsVersion();
+            String current = PreRebootBackup.runningBuild();
             String slot = RootCollector.currentSlotLabel();
             boolean beforeRestart = recent != null && current.equals(recent.runningBuild)
                     && ("A".equals(slot) || "B".equals(slot)) && !slot.equals(recent.target);
@@ -165,6 +285,7 @@ public final class BackupActivity extends Activity {
                 if (isDestroyed()) return;
                 record = recent;
                 if (recent != null && (beforeRestart || explicit)) showStep(Step.SAVED);
+                else if (step == Step.SAVED) showStep(Step.FORM);
             });
             return recent == null && explicit ? "这份备份已不可读取。" : "";
         });
@@ -173,8 +294,8 @@ public final class BackupActivity extends Activity {
     private void confirmDeleteBackup() {
         PreRebootBackup.Record selected = record;
         if (busy || selected == null) return;
-        new AlertDialog.Builder(this).setTitle("删除 App 内的备份？")
-                .setMessage(selected.build + " · 目标槽 " + selected.target
+        deleteDialog = new AlertDialog.Builder(this).setTitle("删除 App 内的备份？")
+                .setMessage((ace ? PreRebootBackup.aceTargetLabel(selected.build) : selected.build) + " · 目标槽 " + selected.target
                         + "\n" + selected.exportName()
                         + "\n\n请确认仍保有导出的 ZIP。删除后，文件管理器中的导出 ZIP 会继续保留。")
                 .setNegativeButton("保留备份", null)
@@ -185,7 +306,9 @@ public final class BackupActivity extends Activity {
                                 if (!isDestroyed()) finish();
                             });
                             return "";
-                        })).show();
+                        })).create();
+        deleteDialog.setOnDismissListener(d -> deleteDialog = null);
+        deleteDialog.show();
     }
 
     private void performNextStep() {
@@ -198,7 +321,7 @@ public final class BackupActivity extends Activity {
 
     private void inspect() {
         String target = version.getText().toString().trim();
-        if (target.isEmpty()) {
+        if (!ace && target.isEmpty()) {
             setStatus("请填写更新页上的目标系统版本。", true);
             version.requestFocus();
             return;
@@ -209,8 +332,9 @@ public final class BackupActivity extends Activity {
         }
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(version.getWindowToken(), 0);
         run("正在核对版本、Root 和槽位…", false, () -> {
-            String source = RootCollector.currentOsVersion();
-            String build = PreRebootBackup.targetBuild(target, source);
+            String source = PreRebootBackup.runningBuild();
+            String build = PreRebootBackup.targetBuildForDevice(target, source);
+            if (ace) checkAceRoot();
             PreRebootBackup.Slots checked = PreRebootBackup.inspectSlots();
             runOnUiThread(() -> showReview(source, build, checked));
             return "";
@@ -224,7 +348,7 @@ public final class BackupActivity extends Activity {
         confirmedSlots = checked;
         slots.setText("当前运行槽 " + checked.running + "\n" + source
                 + "\n\n更新目标槽 " + checked.target + (checked.verified ? "" : "（根据运行槽推断）")
-                + "\n" + build + (checked.verified ? "" : "\n\n请再核对更新器确实已经显示「立即重启」。"));
+                + "\n" + (ace ? PreRebootBackup.aceTargetLabel(build) : build) + (checked.verified ? "" : "\n\n请再核对更新器确实已经显示「立即重启」。"));
         setStatus("", false);
         showStep(Step.REVIEW);
     }
@@ -241,7 +365,7 @@ public final class BackupActivity extends Activity {
                         progress.setProgress(completed);
                         setStatus(detail, false);
                     }));
-            if (getIntent().getBooleanExtra(START_TASK, false)) {
+            if (!ace && getIntent().getBooleanExtra(START_TASK, false)) {
                 new SecretStore(this).saveOtaTask(new SecretStore.OtaTask(
                         result.build, result.target, "", result.directory.getName(), "", true));
             }
@@ -264,6 +388,7 @@ public final class BackupActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == HISTORY && ace) { loadRecent(); return; }
         if (request != EXPORT) return;
         String expectedName = exportName;
         exportName = null;
@@ -312,6 +437,9 @@ public final class BackupActivity extends Activity {
         review.setVisibility(step == Step.REVIEW ? View.VISIBLE : View.GONE);
         saved.setVisibility(step == Step.SAVED ? View.VISIBLE : View.GONE);
         progress.setVisibility(transferring ? View.VISIBLE : View.GONE);
+        if (headerBack != null) headerBack.setEnabled(!busy);
+        if (aceHistory != null) aceHistory.setEnabled(!busy);
+        if (aceRoot != null) aceRoot.setEnabled(!busy);
         version.setEnabled(!busy);
         installed.setEnabled(!busy);
         primary.setEnabled(!busy);
@@ -334,11 +462,11 @@ public final class BackupActivity extends Activity {
                 boolean exported = PreRebootBackup.wasExported(this, record);
                 boolean currentTask = viewOnly && PreRebootBackup.usedByCurrentTask(this, record);
                 if (viewOnly && exported && !currentTask && !busy) deleteBackup.setVisibility(View.VISIBLE);
-                summary.setText(record.build + " · 目标槽 " + record.target + "\n\n" + (viewOnly
+                summary.setText((ace ? PreRebootBackup.aceTargetLabel(record.build) : record.build) + " · 目标槽 " + record.target + "\n\n" + (viewOnly
                         ? ((exported ? "曾导出并校验过 ZIP。" : "四个镜像已保存在助手。")
                             + (currentTask ? "\n当前任务正在使用这份备份。" : ""))
                         : exported
-                        ? "ZIP 已导出并校验。继续处理 init_boot 时，请使用副本。重启后回到工作台。"
+                        ? (ace ? "ZIP 已导出并校验。请保留原件；如需保留 Root，现在才使用 APatch 修补另一槽，再重启。" : "ZIP 已导出并校验。继续处理 init_boot 时，请使用副本。重启后回到工作台。")
                         : "四个镜像已保存到助手。导出后请保留原件和 SHA-256 清单。"));
                 primary.setText(exported ? "再次导出 ZIP" : "导出镜像和校验清单");
                 secondary.setText("开始新的备份");
@@ -362,6 +490,8 @@ public final class BackupActivity extends Activity {
                 outcome = operation.run();
                 failed = false;
             } catch (Exception e) {
+                if (ace && e instanceof RootCollector.RootAccessException)
+                    runOnUiThread(() -> setAceRootState("Root 授权：未通过", WARNING));
                 outcome = e.getMessage() == null ? "操作未完成，请重试。" : e.getMessage();
                 failed = true;
             }

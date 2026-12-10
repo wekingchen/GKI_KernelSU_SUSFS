@@ -67,6 +67,8 @@ jobs:
             test -s app/build/reports/androidTests/preview/feedback-form.png
             test -s app/build/reports/androidTests/preview/help-guide.png
             test -s app/build/reports/androidTests/preview/stage-status.png
+            bash -n test-responsive-ui.sh
+            bash test-responsive-ui.sh
       - name: 保存模拟器测试报告（失败也收集）
         if: always()
         uses: actions/upload-artifact@v4
