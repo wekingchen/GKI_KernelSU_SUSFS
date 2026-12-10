@@ -133,9 +133,26 @@ public class BackupEmulatorTest {
         assertFalse(PreRebootBackup.isAce3ProModel("PJX110-test", "", ""));
     }
 
+    @Test public void colorOsIdentityAndLiveCallbackMatchDeviceEvidence() throws Exception {
+        String current = "PJX110_16.0.5.1301(CN01)";
+        assertEquals(current, PreRebootBackup.aceRunningBuild(current, "U.1161b4b_1510d9c_1510d9a"));
+        assertEquals(current, PreRebootBackup.aceRunningBuild("", current));
+        assertEquals("未知版本", PreRebootBackup.aceRunningBuild("16.0.5", "U.1161b4b"));
+        assertThrows(IllegalArgumentException.class, () -> PreRebootBackup.aceTargetBuild("16.0.5", current));
+        assertThrows(IllegalArgumentException.class, () -> PreRebootBackup.aceTargetBuild(current, current));
+        assertEquals("CURRENT_OP=UPDATED_NEED_REBOOT", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(UPDATED_NEED_REBOOT (6), 1)"));
+        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(IDLE (0), 0)"));
+        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(UPDATED_NEED_REBOOT (5), 1)"));
+        assertEquals("", PreRebootBackup.aceFollowStatus("ERROR: unknown command line flag 'follow'"));
+        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("onStatusUpdate(UPDATED_NEED_REBOOT (6), 1)\\nonStatusUpdate(IDLE (0), 0)"));
+        assertTrue(RootCollector.rootFailure(true, true).contains("APatch"));
+        assertTrue(RootCollector.rootFailure(true, false).contains("手动授权"));
+        assertTrue(RootCollector.rootHelp(false).contains("KernelSU"));
+    }
+
     @Test public void ace3ProBuildAndSlotChecksFailClosed() throws Exception {
-        assertEquals("PJX110_16.0.0.1301(CN01)",
-                PreRebootBackup.aceTargetBuild(" PJX110_16.0.0.1301(CN01) ", "old"));
+        assertEquals("PJX110_16.0.5.1401(CN01)",
+                PreRebootBackup.aceTargetBuild(" PJX110_16.0.5.1401(CN01) ", "PJX110_16.0.5.1301(CN01)"));
         assertThrows(IllegalArgumentException.class,
                 () -> PreRebootBackup.aceTargetBuild("../boot", "old"));
         assertThrows(IllegalArgumentException.class,
