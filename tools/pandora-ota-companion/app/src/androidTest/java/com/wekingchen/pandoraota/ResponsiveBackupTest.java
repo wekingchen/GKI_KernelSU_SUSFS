@@ -109,10 +109,19 @@ public class ResponsiveBackupTest {
                 assertFullyVisible(back);
                 assertTouch(a, back);
                 assertTextFits(field(a, "pageTitle", TextView.class));
-                back.performClick();
+                assertTrue("Detail back must be enabled after initialization", back.isEnabled());
+                assertTrue("Detail back must handle the click", back.performClick());
+                // finish() requests termination synchronously; destruction itself is asynchronous.
+                assertTrue("Detail back must request activity finish", a.isFinishing());
             });
-            settle();
-            assertEquals(androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.getState());
+            long finishDeadline = SystemClock.uptimeMillis() + 10000;
+            while (scenario.getState() != androidx.lifecycle.Lifecycle.State.DESTROYED
+                    && SystemClock.uptimeMillis() < finishDeadline) {
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                SystemClock.sleep(100);
+            }
+            assertEquals("Detail must actually finish within 10 seconds",
+                    androidx.lifecycle.Lifecycle.State.DESTROYED, scenario.getState());
         }
     }
 
