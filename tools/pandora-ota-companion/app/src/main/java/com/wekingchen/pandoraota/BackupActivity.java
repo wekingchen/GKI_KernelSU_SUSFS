@@ -108,7 +108,7 @@ public final class BackupActivity extends Activity {
         }
         form = card(body, "确认 OTA 已安装");
         form.addView(text(acePresentation ? "ColorOS 安装完成后，先备份，再修补另一槽。仅在本机保存，不上传、不刷写。" : "小米更新器显示「立即重启」后，先在这里备份。", 13, MUTED, false), space(8));
-        form.addView(text("更新页上的目标系统版本", 13, INK, true), space(16));
+        form.addView(text(acePresentation ? "目标版本备注（选填）" : "更新页上的目标系统版本", 13, INK, true), space(16));
         version = new EditText(this);
         version.setSingleLine(false);
         version.setHorizontallyScrolling(false);
@@ -118,11 +118,12 @@ public final class BackupActivity extends Activity {
         version.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         version.setTextSize(14);
         version.setTextColor(INK);
-        version.setHint(acePresentation ? "例如 PJX110_16.0.5.1301(CN01)" : "例如 OS4.0.8.0.XBLCNXM");
+        version.setHint(acePresentation ? "可留空，例如 16.0.5" : "例如 OS4.0.8.0.XBLCNXM");
         version.setHintTextColor(MUTED);
         version.setPadding(dp(13), dp(11), dp(13), dp(11));
         version.setBackground(round(LIGHT_BLUE, 12));
         form.addView(version, space(7));
+        if (acePresentation) form.addView(text("当前版本自动读取；新版本无法确认时，按目标槽和备份时间归档。", 12, MUTED, false), space(6));
         installed = new CheckBox(this);
         installed.setId(102);
         installed.setText(acePresentation ? "OTA 已安装完成、未重启，且尚未用 APatch 修补目标槽" : "更新器已显示「立即重启」，目标槽镜像还未修补");
@@ -212,7 +213,7 @@ public final class BackupActivity extends Activity {
             String[] labels = new String[records.size()];
             for (int i = 0; i < labels.length; i++) {
                 PreRebootBackup.Record item = records.get(i);
-                labels[i] = item.build + " · 槽 " + item.target + "\n" + item.exportName();
+                labels[i] = PreRebootBackup.aceTargetLabel(item.build) + " · 槽 " + item.target + "\n" + item.exportName();
             }
             runOnUiThread(() -> {
                 if (isDestroyed() || isFinishing()) return;
@@ -255,7 +256,7 @@ public final class BackupActivity extends Activity {
         PreRebootBackup.Record selected = record;
         if (busy || selected == null) return;
         new AlertDialog.Builder(this).setTitle("删除 App 内的备份？")
-                .setMessage(selected.build + " · 目标槽 " + selected.target
+                .setMessage((ace ? PreRebootBackup.aceTargetLabel(selected.build) : selected.build) + " · 目标槽 " + selected.target
                         + "\n" + selected.exportName()
                         + "\n\n请确认仍保有导出的 ZIP。删除后，文件管理器中的导出 ZIP 会继续保留。")
                 .setNegativeButton("保留备份", null)
@@ -279,7 +280,7 @@ public final class BackupActivity extends Activity {
 
     private void inspect() {
         String target = version.getText().toString().trim();
-        if (target.isEmpty()) {
+        if (!ace && target.isEmpty()) {
             setStatus("请填写更新页上的目标系统版本。", true);
             version.requestFocus();
             return;
@@ -306,7 +307,7 @@ public final class BackupActivity extends Activity {
         confirmedSlots = checked;
         slots.setText("当前运行槽 " + checked.running + "\n" + source
                 + "\n\n更新目标槽 " + checked.target + (checked.verified ? "" : "（根据运行槽推断）")
-                + "\n" + build + (checked.verified ? "" : "\n\n请再核对更新器确实已经显示「立即重启」。"));
+                + "\n" + (ace ? PreRebootBackup.aceTargetLabel(build) : build) + (checked.verified ? "" : "\n\n请再核对更新器确实已经显示「立即重启」。"));
         setStatus("", false);
         showStep(Step.REVIEW);
     }
@@ -419,7 +420,7 @@ public final class BackupActivity extends Activity {
                 boolean exported = PreRebootBackup.wasExported(this, record);
                 boolean currentTask = viewOnly && PreRebootBackup.usedByCurrentTask(this, record);
                 if (viewOnly && exported && !currentTask && !busy) deleteBackup.setVisibility(View.VISIBLE);
-                summary.setText(record.build + " · 目标槽 " + record.target + "\n\n" + (viewOnly
+                summary.setText((ace ? PreRebootBackup.aceTargetLabel(record.build) : record.build) + " · 目标槽 " + record.target + "\n\n" + (viewOnly
                         ? ((exported ? "曾导出并校验过 ZIP。" : "四个镜像已保存在助手。")
                             + (currentTask ? "\n当前任务正在使用这份备份。" : ""))
                         : exported
