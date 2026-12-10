@@ -138,10 +138,17 @@ public class BackupEmulatorTest {
         assertEquals(current, PreRebootBackup.aceRunningBuild(current, "U.1161b4b_1510d9c_1510d9a"));
         assertEquals(current, PreRebootBackup.aceRunningBuild("", current));
         assertEquals("未知版本", PreRebootBackup.aceRunningBuild("16.0.5", "U.1161b4b"));
-        assertThrows(IllegalArgumentException.class, () -> PreRebootBackup.aceTargetBuild("16.0.5", current));
+        assertEquals("16.0.5", PreRebootBackup.aceTargetBuild("16.0.5", current));
+        assertEquals("unknown", PreRebootBackup.aceTargetBuild("", current));
+        assertEquals("unknown", PreRebootBackup.aceTargetBuild("unknown", current));
+        assertEquals("目标版本未获取", PreRebootBackup.aceTargetLabel("unknown"));
+        assertTrue(PreRebootBackup.aceTargetLabel("16.0.5").contains("未核实"));
+        assertThrows(IllegalArgumentException.class, () -> PreRebootBackup.aceTargetBuild("", "未知版本"));
         assertThrows(IllegalArgumentException.class, () -> PreRebootBackup.aceTargetBuild(current, current));
         assertEquals("CURRENT_OP=UPDATED_NEED_REBOOT", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(UPDATED_NEED_REBOOT (6), 1)"));
         assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(IDLE (0), 0)"));
+        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("[INFO:update_engine_client_android.cc(96)] onStatusUpdate(UPDATE_STATUS_IDLE (0), 0)"));
+        assertEquals("CURRENT_OP=UPDATED_NEED_REBOOT", PreRebootBackup.aceFollowStatus("[INFO:update_engine_client_android.cc(96)] onStatusUpdate(UPDATE_STATUS_UPDATED_NEED_REBOOT (6), 1)"));
         assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(UPDATED_NEED_REBOOT (5), 1)"));
         assertEquals("", PreRebootBackup.aceFollowStatus("ERROR: unknown command line flag 'follow'"));
         assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("onStatusUpdate(UPDATED_NEED_REBOOT (6), 1)\nonStatusUpdate(IDLE (0), 0)"));
