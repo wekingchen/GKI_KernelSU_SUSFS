@@ -1,0 +1,28 @@
+name: "维护 / 停止本仓上游 Pages 数据写入"
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/workflows/fork-disable-pages-data-writer-once.yml'
+permissions:
+  actions: write
+  contents: read
+jobs:
+  disable-fork-writer:
+    if: github.repository == 'wekingchen/GKI_KernelSU_SUSFS' && github.head_ref == 'fix/fork-disable-pages-data-writer' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Disable only the fork's upstream Pages workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = wekingchen/GKI_KernelSU_SUSFS
+          endpoint="repos/$GITHUB_REPOSITORY/actions/workflows/258776374"
+          test "$(gh api "$endpoint" --jq .path)" = .github/workflows/update-pages.yml
+          gh api --method PUT "$endpoint/disable"
+          state="$(gh api "$endpoint" --jq .state)"
+          echo "Fork Pages workflow state: $state"
+          test "$state" = disabled_manually
