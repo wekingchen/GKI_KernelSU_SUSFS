@@ -69,7 +69,18 @@ final class PreRebootBackup {
     private static String schema() { return isAce3Pro() ? "pjx110-pre-reboot-v1" : "pandora-pre-reboot-v1"; }
 
     static String runningBuild() {
-        return isAce3Pro() ? android.os.Build.VERSION.INCREMENTAL.trim() : RootCollector.currentOsVersion();
+        return isAce3Pro() ? aceRunningBuild(RootCollector.readProperty("ro.build.display.id.show"),
+                RootCollector.readProperty("ro.build.display.id")) : RootCollector.currentOsVersion();
+    }
+
+    static String aceRunningBuild(String show, String display) {
+        if (isFullAceBuild(show)) return show;
+        if (isFullAceBuild(display)) return display;
+        return "未知版本";
+    }
+
+    static boolean isFullAceBuild(String value) {
+        return value != null && value.matches("PJX110_[0-9]+(?:[.][0-9]+){3}[(][A-Z0-9]+[)]");
     }
 
     static boolean validAceBuild(String value) {
@@ -78,13 +89,36 @@ final class PreRebootBackup {
 
     static String aceTargetBuild(String input, String current) {
         String value = input.trim();
-        if (!validAceBuild(value) || value.equalsIgnoreCase(current))
-            throw new IllegalArgumentException("请输入更新器显示的新 ColorOS 版本（不能与当前版本相同）。");
+        if (!isFullAceBuild(value))
+            throw new IllegalArgumentException("请输入更新页完整 ColorOS 版本，例如 PJX110_16.0.5.1301(CN01)，不要只填 16.0.5。");
+        if (!isFullAceBuild(current))
+            throw new IllegalArgumentException("无法核实当前 ColorOS 完整版本，暂不备份。");
+        if (value.equalsIgnoreCase(current))
+            throw new IllegalArgumentException("目标版本与当前系统相同，请核对更新页。");
         return value;
     }
 
     static String targetBuildForDevice(String input, String current) {
         return isAce3Pro() ? aceTargetBuild(input, current) : targetBuild(input, current);
+    }
+
+    // Accept only the fresh callback's exact state name AND numeric code.
+    static String aceFollowStatus(String output) {
+        String state = "";
+        java.util.regex.Pattern callback = java.util.regex.Pattern.compile(
+                "onStatusUpdate[(]([A-Z_]+) [(]([0-9]+)[)], [^)]*[)]");
+        for (String line : output.split("\\R")) {
+            java.util.regex.Matcher m = callback.matcher(line);
+            if (m.find()) {
+                String name = m.group(1);
+                String code = m.group(2);
+                state = ("6".equals(code) && ("UPDATED_NEED_REBOOT".equals(name)
+                        || "UPDATE_STATUS_UPDATED_NEED_REBOOT".equals(name)))
+                        ? "CURRENT_OP=UPDATED_NEED_REBOOT"
+                        : "CURRENT_OP=NOT_READY";
+            }
+        }
+        return state;
     }
 
     static Slots resolveAceSlots(String running, String reported, String status) throws IOException {
@@ -96,12 +130,12 @@ final class PreRebootBackup {
             if (line.startsWith("CURRENT_OP=")) {
                 if (!line.equals("CURRENT_OP=UPDATED_NEED_REBOOT")
                         && !line.equals("CURRENT_OP=UPDATE_STATUS_UPDATED_NEED_REBOOT"))
-                    throw new IOException("更新服务尚未确认等待重启。");
+                    throw new IOException("OTA 尚未确认安装完成。请在系统更新页显示等待重启后再检查。");
                 completed = true;
             }
         }
         if (!slots.verified && !completed)
-            throw new IOException("无法核实 OTA 目标槽或等待重启状态，暂不备份。");
+            throw new IOException("无法读取目标槽及 OTA 状态（当前系统可能不支持相关查询）。为避免备份错误槽位，暂不备份。");
         return slots;
     }
 
@@ -131,7 +165,13 @@ final class PreRebootBackup {
         String next = rootQuery("bootctl get-active-boot-slot");
         String reported = "0".equals(next) ? "A" : "1".equals(next) ? "B" : next;
         String status = rootQuery("update_engine_client --status");
-        if (isAce3Pro()) return resolveAceSlots(running, reported, status);
+        if (isAce3Pro()) {
+            // Android's client may expose only a live callback, not the ChromeOS --status flag.
+            if (status.isEmpty()) status = aceFollowStatus(rootQuery(
+                    "timeout 4 update_engine_client --follow 2>&1; rc=$?; "
+                    + "case \"$rc\" in 0|124|143) exit 0;; *) exit \"$rc\";; esac"));
+            return resolveAceSlots(running, reported, status);
+        }
         for (String line : status.split("\\R")) {
             if (line.startsWith("CURRENT_OP=") && !line.contains("UPDATED_NEED_REBOOT"))
                 throw new IOException("更新服务尚未确认等待重启。请返回更新器检查安装状态。");
@@ -142,7 +182,7 @@ final class PreRebootBackup {
     static synchronized Record save(Context context, String sourceBuild, String newBuild, Slots confirmed,
                                     Progress progress) throws Exception {
         String current = runningBuild();
-        if (!(isAce3Pro() ? validAceBuild(current) : RootCollector.isValidHyperOsBuild(current)) || !sourceBuild.equals(current))
+        if (!(isAce3Pro() ? isFullAceBuild(current) : RootCollector.isValidHyperOsBuild(current)) || !sourceBuild.equals(current))
             throw new IOException("当前系统版本未核实或已改变，请重新检查。");
         String build = targetBuildForDevice(newBuild, current);
         Slots slots = inspectSlots();
