@@ -35,7 +35,8 @@ public final class BackupActivity extends Activity {
     private enum Step { FORM, REVIEW, SAVED }
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
-    private LinearLayout form, review, saved;
+    private LinearLayout form, review, saved, header;
+    private AlertDialog historyDialog, deleteDialog;
     private TextView pageTitle, aceRootState;
     private Button headerBack;
     private ImageView headerBrand;
@@ -83,36 +84,9 @@ public final class BackupActivity extends Activity {
             return insets;
         });
 
-        LinearLayout top = new LinearLayout(this);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(aceHome ? OtaUi.PAGE_INSET : 12), dp(aceHome ? 7 : 8), dp(OtaUi.PAGE_INSET), dp(aceHome ? 7 : 8));
-        shell.addView(top, new LinearLayout.LayoutParams(-1, -2));
-        headerBack = null;
-        headerBrand = null;
-        if (aceHome) {
-            // Same visual language as MainActivity's workbench, with no false navigation.
-            top.setMinimumHeight(dp(58));
-            headerBrand = new ImageView(this);
-            headerBrand.setImageResource(R.drawable.ic_pandora_ota);
-            headerBrand.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            headerBrand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            top.addView(headerBrand, new LinearLayout.LayoutParams(dp(34), dp(34)));
-            LinearLayout brandCopy = column();
-            LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, -2, 1);
-            brandParams.leftMargin = dp(10);
-            top.addView(brandCopy, brandParams);
-            pageTitle = text("OTA 助手", 19, INK, true);
-            brandCopy.addView(pageTitle, new LinearLayout.LayoutParams(-1, -2));
-            brandCopy.addView(text("重启前备份", 12, MUTED, false), new LinearLayout.LayoutParams(-1, -2));
-        } else {
-            headerBack = button("返回", false);
-            headerBack.setContentDescription(acePresentation ? "返回历史备份" : "返回工作台");
-            top.addView(headerBack, new LinearLayout.LayoutParams(-2, -2));
-            headerBack.setOnClickListener(v -> { if (!busy) finish(); });
-            pageTitle = text(acePresentation ? "备份详情" : "重启前备份", 20, INK, true);
-            pageTitle.setPadding(dp(12), 0, 0, 0);
-            top.addView(pageTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        }
+        header = new LinearLayout(this);
+        shell.addView(header, new LinearLayout.LayoutParams(-1, -2));
+        renderHeader(acePresentation);
 
         scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
@@ -215,6 +189,44 @@ public final class BackupActivity extends Activity {
         shell.requestApplyInsets();
     }
 
+    // Presentation-only: permits UI tests to exercise the OnePlus header on the
+    // emulator without changing the device identity, record store or launch Intent.
+    void renderHeader(boolean acePresentation) {
+        LinearLayout top = header;
+        top.removeAllViews();
+        boolean aceHome = acePresentation && !getIntent().hasExtra(OPEN_BACKUP);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(aceHome ? OtaUi.PAGE_INSET : 12), dp(aceHome ? 7 : 8), dp(OtaUi.PAGE_INSET), dp(aceHome ? 7 : 8));
+        top.setMinimumHeight(0);
+        headerBack = null;
+        headerBrand = null;
+        if (aceHome) {
+            // Same visual language as MainActivity's workbench, with no false navigation.
+            top.setMinimumHeight(dp(58));
+            headerBrand = new ImageView(this);
+            headerBrand.setImageResource(R.drawable.ic_pandora_ota);
+            headerBrand.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            headerBrand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            top.addView(headerBrand, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            LinearLayout brandCopy = column();
+            LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, -2, 1);
+            brandParams.leftMargin = dp(10);
+            top.addView(brandCopy, brandParams);
+            pageTitle = text("OTA 助手", 19, INK, true);
+            brandCopy.addView(pageTitle, new LinearLayout.LayoutParams(-1, -2));
+            brandCopy.addView(text("重启前备份", 12, MUTED, false), new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            headerBack = button("返回", false);
+            headerBack.setContentDescription(acePresentation ? "返回历史备份" : "返回工作台");
+            top.addView(headerBack, new LinearLayout.LayoutParams(-2, -2));
+            headerBack.setOnClickListener(v -> { if (!busy) finish(); });
+            pageTitle = text(acePresentation ? "备份详情" : "重启前备份", 20, INK, true);
+            pageTitle.setPadding(dp(12), 0, 0, 0);
+            top.addView(pageTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+
+    }
+
     private void checkAceRoot() throws Exception {
         try {
             RootCollector.checkRoot();
@@ -246,7 +258,9 @@ public final class BackupActivity extends Activity {
                 if (labels.length == 0) dialog.setMessage("暂无备份。");
                 else dialog.setItems(labels, (d, index) -> startActivityForResult(new Intent(this, BackupActivity.class)
                         .putExtra(OPEN_BACKUP, records.get(index).directory.getName()), HISTORY));
-                dialog.setNegativeButton("关闭", null).show();
+                historyDialog = dialog.setNegativeButton("关闭", null).create();
+                historyDialog.setOnDismissListener(d -> historyDialog = null);
+                historyDialog.show();
             });
             return "";
         });
@@ -280,7 +294,7 @@ public final class BackupActivity extends Activity {
     private void confirmDeleteBackup() {
         PreRebootBackup.Record selected = record;
         if (busy || selected == null) return;
-        new AlertDialog.Builder(this).setTitle("删除 App 内的备份？")
+        deleteDialog = new AlertDialog.Builder(this).setTitle("删除 App 内的备份？")
                 .setMessage((ace ? PreRebootBackup.aceTargetLabel(selected.build) : selected.build) + " · 目标槽 " + selected.target
                         + "\n" + selected.exportName()
                         + "\n\n请确认仍保有导出的 ZIP。删除后，文件管理器中的导出 ZIP 会继续保留。")
@@ -292,7 +306,9 @@ public final class BackupActivity extends Activity {
                                 if (!isDestroyed()) finish();
                             });
                             return "";
-                        })).show();
+                        })).create();
+        deleteDialog.setOnDismissListener(d -> deleteDialog = null);
+        deleteDialog.show();
     }
 
     private void performNextStep() {
@@ -421,6 +437,7 @@ public final class BackupActivity extends Activity {
         review.setVisibility(step == Step.REVIEW ? View.VISIBLE : View.GONE);
         saved.setVisibility(step == Step.SAVED ? View.VISIBLE : View.GONE);
         progress.setVisibility(transferring ? View.VISIBLE : View.GONE);
+        if (headerBack != null) headerBack.setEnabled(!busy);
         if (aceHistory != null) aceHistory.setEnabled(!busy);
         if (aceRoot != null) aceRoot.setEnabled(!busy);
         version.setEnabled(!busy);
