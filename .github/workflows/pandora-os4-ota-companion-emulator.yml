@@ -67,6 +67,37 @@ jobs:
             test -s app/build/reports/androidTests/preview/feedback-form.png
             test -s app/build/reports/androidTests/preview/help-guide.png
             test -s app/build/reports/androidTests/preview/stage-status.png
+            # Keep the complete default emulator reports before targeted reruns.
+            mkdir -p app/build/reports/androidTests/preview/default-suite
+            cp -a app/build/reports/androidTests/connected app/build/reports/androidTests/preview/default-suite/
+            cp -a app/build/outputs/androidTest-results/connected app/build/reports/androidTests/preview/default-suite/results
+            # Physical resolutions match the two device panels. Logical density is a
+            # deliberately selected stress parameter, not a claim about OEM defaults.
+            reset_display() {
+              adb shell wm size reset
+              adb shell wm density reset
+              adb shell settings put system font_scale 1.0
+            }
+            trap reset_display EXIT
+            for spec in "xiaomi:1220x2656:480:1.0" "oneplus:1264x2780:560:1.30"; do
+              IFS=: read -r profile resolution density font <<< "$spec"
+              adb shell wm size "$resolution"
+              adb shell wm density "$density"
+              adb shell settings put system font_scale "$font"
+              adb shell wm size
+              adb shell wm density
+              adb shell settings get system font_scale
+              gradle --no-daemon :app:connectedDebugAndroidTest \
+                -Pandroid.testInstrumentationRunnerArguments.class=com.wekingchen.pandoraota.ResponsiveBackupTest \
+                -Pandroid.testInstrumentationRunnerArguments.layoutProfile="$profile"
+              mkdir -p "app/build/reports/androidTests/preview/$profile-suite"
+              cp -a app/build/reports/androidTests/connected "app/build/reports/androidTests/preview/$profile-suite/"
+              cp -a app/build/outputs/androidTest-results/connected "app/build/reports/androidTests/preview/$profile-suite/results"
+              adb pull /sdcard/Pictures/PandoraOTATests "app/build/reports/androidTests/preview/$profile-captures"
+              test "$(find "app/build/reports/androidTests/preview/$profile-captures" -name "responsive-$profile-*.png" | wc -l)" -ge 5
+            done
+            reset_display
+            trap - EXIT
       - name: 保存模拟器测试报告（失败也收集）
         if: always()
         uses: actions/upload-artifact@v4
