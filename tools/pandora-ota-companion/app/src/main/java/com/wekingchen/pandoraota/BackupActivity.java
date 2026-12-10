@@ -37,6 +37,8 @@ public final class BackupActivity extends Activity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private LinearLayout form, review, saved;
     private TextView pageTitle, aceRootState;
+    private Button headerBack;
+    private ImageView headerBrand;
     private ScrollView scroll;
     private EditText version;
     private CheckBox installed;
@@ -68,7 +70,11 @@ public final class BackupActivity extends Activity {
     // Instrumentation can exercise both layouts without granting a different device access.
     void buildContent(boolean acePresentation) {
         LinearLayout shell = column();
-        shell.setBackgroundColor(BG);
+        boolean aceHome = acePresentation && !getIntent().hasExtra(OPEN_BACKUP);
+        if (aceHome) {
+            shell.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{Color.rgb(251, 253, 255), Color.rgb(244, 248, 255), Color.rgb(251, 253, 255)}));
+        } else shell.setBackgroundColor(BG);
         setContentView(shell);
         if (Build.VERSION.SDK_INT >= 35) shell.setOnApplyWindowInsetsListener((view, insets) -> {
             android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
@@ -79,22 +85,41 @@ public final class BackupActivity extends Activity {
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(12), dp(8), dp(18), dp(8));
+        top.setPadding(dp(aceHome ? OtaUi.PAGE_INSET : 12), dp(aceHome ? 7 : 8), dp(OtaUi.PAGE_INSET), dp(aceHome ? 7 : 8));
         shell.addView(top, new LinearLayout.LayoutParams(-1, -2));
-        Button back = button("返回", false);
-        back.setContentDescription(acePresentation ? "返回" : "返回工作台");
-        top.addView(back, new LinearLayout.LayoutParams(-2, -2));
-        back.setOnClickListener(v -> { if (!busy) finish(); });
-        pageTitle = text("重启前备份", 20, INK, true);
-        pageTitle.setPadding(dp(12), 0, 0, 0);
-        top.addView(pageTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        headerBack = null;
+        headerBrand = null;
+        if (aceHome) {
+            // Same visual language as MainActivity's workbench, with no false navigation.
+            top.setMinimumHeight(dp(58));
+            headerBrand = new ImageView(this);
+            headerBrand.setImageResource(R.drawable.ic_pandora_ota);
+            headerBrand.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            headerBrand.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            top.addView(headerBrand, new LinearLayout.LayoutParams(dp(34), dp(34)));
+            LinearLayout brandCopy = column();
+            LinearLayout.LayoutParams brandParams = new LinearLayout.LayoutParams(0, -2, 1);
+            brandParams.leftMargin = dp(10);
+            top.addView(brandCopy, brandParams);
+            pageTitle = text("OTA 助手", 19, INK, true);
+            brandCopy.addView(pageTitle, new LinearLayout.LayoutParams(-1, -2));
+            brandCopy.addView(text("重启前备份", 12, MUTED, false), new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            headerBack = button("返回", false);
+            headerBack.setContentDescription(acePresentation ? "返回历史备份" : "返回工作台");
+            top.addView(headerBack, new LinearLayout.LayoutParams(-2, -2));
+            headerBack.setOnClickListener(v -> { if (!busy) finish(); });
+            pageTitle = text(acePresentation ? "备份详情" : "重启前备份", 20, INK, true);
+            pageTitle.setPadding(dp(12), 0, 0, 0);
+            top.addView(pageTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        }
 
         scroll = new ScrollView(this);
         scroll.setClipToPadding(false);
         scroll.setFillViewport(true);
         shell.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
         LinearLayout body = column();
-        body.setPadding(dp(OtaUi.PAGE_INSET), dp(8), dp(OtaUi.PAGE_INSET), dp(30));
+        body.setPadding(dp(OtaUi.PAGE_INSET), dp(aceHome ? 2 : 8), dp(OtaUi.PAGE_INSET), dp(aceHome ? 36 : 30));
         scroll.addView(body);
 
         aceRootState = null;
