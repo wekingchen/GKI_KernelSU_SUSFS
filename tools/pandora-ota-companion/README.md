@@ -1,8 +1,20 @@
 # Pandora OTA 助手：当前使用说明
 
-当前开发版本 **0.16.3-dev**（versionCode 40）。仓库默认分支 dev，设备 Xiaomi 17 Pro / pandora。开发接手见 [AI 开发交接](../../docs/ai-development-handoff.md)。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
+当前开发版本 **0.17.0-dev**（versionCode 41）。仓库默认分支 dev。自动识别 Xiaomi 17 Pro / pandora（完整 OTA 适配）和一加 Ace 3 Pro / PJX110（仅本地重启前四镜像备份）。开发接手见 [AI 开发交接](../../docs/ai-development-handoff.md)。完整项目入口见 [OS4 文档索引](../../docs/pandora-os4-guide.md)。想知道哪些 GitHub Actions 该点、哪些是后台流程，请看 [工作流使用说明](../../docs/pandora-workflows-2026-11-23.md)。
 
 App 的范围：重启前目标槽四镜像本地只读备份、重启后的常规 OTA 只读采集、GitHub 上传与接收跟踪、在手机填写原真机反馈工作流，以及仅在 ABI 阻断时按需执行的引导式只读诊断补采。电脑负责 fastboot boot；App 不执行 fastboot/flash、重启、切 slot 或分区写入，也不会自动晋升 LKG。
+
+## 一加 Ace 3 Pro（PJX110）
+
+同包名、同签名 APK 自动按设备型号进入本地备份页，无需配置 GitHub。仅在 ColorOS 更新器明确显示安装完成、等待重启后使用：
+
+1. **不要先用 APatch 修补目标槽。** 填写更新页显示的完整目标版本并确认未修补、未重启。
+2. 检查 Root（APatch 单独授予本 App）、运行槽和目标槽。优先核实 bootctl 下次启动槽；若命令不可用，只有更新服务明确报告等待重启才允许以人工确认的反槽为目标。明确冲突、更新未完成或两个来源都不可核实时停止。
+3. 核对后开始备份 boot、init_boot、vendor_boot、dtbo；原有分区头、完整大小、SHA-256、落盘及 ZIP 回读校验继续生效。备份前后重新核对槽位。保存独立 PJX110 清单及记录，不创建小米任务，不上传，不改写分区。
+4. 导出到 Download 等手机文件夹，确认 ZIP 回读通过。之后才按 APatch 自身流程修补另一槽并重启。原厂身份依赖用户确认未修补；镜像头和 SHA 校验只证明读取得到的字节完整，不证明 OEM 签名或官方固件来源。
+5. 历史备份可再次导出；已导出校验的记录可删除 App 内副本，导出的 ZIP 不受影响。
+
+本版 PJX110 仍待真实 OTA、APatch 授权和分区访问验证。不支持其他一加型号的自动适配；小米工作台/采集/构建流程保持原有范围。
 
 ## 界面规格
 
