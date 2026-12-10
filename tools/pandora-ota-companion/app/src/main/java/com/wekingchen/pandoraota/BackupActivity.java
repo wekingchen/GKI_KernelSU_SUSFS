@@ -133,7 +133,11 @@ public final class BackupActivity extends Activity {
         review = card(body, "核对运行槽和目标槽");
         slots = text("", 14, INK, false);
         review.addView(slots, space(12));
-        review.addView(text("将保存 boot、init_boot、vendor_boot 和 dtbo 四个镜像。", 13, MUTED, false), space(12));
+        review.addView(text("将保存以下四个镜像", 13, MUTED, false), space(12));
+        for (String partition : new String[]{"boot", "init_boot", "vendor_boot", "dtbo"}) {
+            TextView item = text(partition + ".img", 13, INK, false);
+            review.addView(item, space(4));
+        }
 
         saved = card(body, "四个镜像已校验");
         summary = text("", 14, INK, false);
