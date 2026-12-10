@@ -44,6 +44,7 @@ public final class BackupActivity extends Activity {
     private PreRebootBackup.Record record;
     private Step step = Step.FORM;
     private boolean busy, transferring;
+    private final boolean ace = PreRebootBackup.isAce3Pro();
     private String runningBuild, targetBuild, exportName;
     private PreRebootBackup.Slots confirmedSlots;
 
@@ -74,7 +75,7 @@ public final class BackupActivity extends Activity {
         back.setContentDescription("返回工作台");
         top.addView(back, new LinearLayout.LayoutParams(-2, -2));
         back.setOnClickListener(v -> { if (!busy) finish(); });
-        TextView title = text("重启前备份", 20, INK, true);
+        TextView title = text(ace ? "一加 Ace 3 Pro · OTA 备份" : "重启前备份", 20, INK, true);
         title.setPadding(dp(12), 0, 0, 0);
         top.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
 
@@ -86,7 +87,7 @@ public final class BackupActivity extends Activity {
         scroll.addView(body);
 
         form = card(body, "确认 OTA 已安装");
-        form.addView(text("小米更新器显示「立即重启」后，先在这里备份。", 13, MUTED, false), space(8));
+        form.addView(text(ace ? "PJX110 · APatch / Root\nColorOS 更新安装完成后，先备份，再修补另一槽。此功能仅在本机保存，不上传、不刷写。\n当前系统：" + PreRebootBackup.runningBuild() + " · 槽 " + RootCollector.currentSlotLabel() : "小米更新器显示「立即重启」后，先在这里备份。", 13, MUTED, false), space(8));
         form.addView(text("更新页上的目标系统版本", 13, INK, true), space(16));
         version = new EditText(this);
         version.setSingleLine(true);
@@ -94,14 +95,14 @@ public final class BackupActivity extends Activity {
         version.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
         version.setTextSize(14);
         version.setTextColor(INK);
-        version.setHint("例如 OS4.0.8.0.XBLCNXM");
+        version.setHint(ace ? "填写更新页完整 ColorOS 版本" : "例如 OS4.0.8.0.XBLCNXM");
         version.setHintTextColor(MUTED);
         version.setPadding(dp(13), dp(11), dp(13), dp(11));
         version.setBackground(round(LIGHT_BLUE, 12));
         form.addView(version, space(7));
         installed = new CheckBox(this);
         installed.setId(102);
-        installed.setText("更新器已显示「立即重启」，目标槽镜像还未修补");
+        installed.setText(ace ? "OTA 已安装完成、未重启，且尚未用 APatch 修补目标槽" : "更新器已显示「立即重启」，目标槽镜像还未修补");
         installed.setTextSize(13);
         installed.setTextColor(INK);
         installed.setButtonTintList(ColorStateList.valueOf(BLUE));
@@ -141,9 +142,35 @@ public final class BackupActivity extends Activity {
         deleteBackup = button("删除本地备份", false);
         deleteBackup.setTextColor(OtaUi.actionText(WARNING));
         body.addView(deleteBackup, space(8));
+        if (ace && !getIntent().hasExtra(OPEN_BACKUP)) {
+            Button history = button("历史备份", false);
+            body.addView(history, space(8));
+            history.setOnClickListener(v -> showAceHistory());
+        }
         deleteBackup.setOnClickListener(v -> confirmDeleteBackup());
         showStep(Step.FORM);
         if (exportName == null) loadRecent();
+    }
+
+    private void showAceHistory() {
+        if (busy) return;
+        run("正在读取历史备份…", false, () -> {
+            java.util.List<PreRebootBackup.Record> records = PreRebootBackup.list(this);
+            String[] labels = new String[records.size()];
+            for (int i = 0; i < labels.length; i++) {
+                PreRebootBackup.Record item = records.get(i);
+                labels[i] = item.build + " · 槽 " + item.target + "\n" + item.exportName();
+            }
+            runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("历史备份");
+                if (labels.length == 0) dialog.setMessage("暂无备份。");
+                else dialog.setItems(labels, (d, index) -> startActivity(new Intent(this, BackupActivity.class)
+                        .putExtra(OPEN_BACKUP, records.get(index).directory.getName())));
+                dialog.setNegativeButton("关闭", null).show();
+            });
+            return "";
+        });
     }
 
     private void loadRecent() {
@@ -157,7 +184,7 @@ public final class BackupActivity extends Activity {
             boolean explicit = requested != null;
             PreRebootBackup.Record recent = requested == null
                     ? PreRebootBackup.latest(this) : PreRebootBackup.find(this, requested);
-            String current = RootCollector.currentOsVersion();
+            String current = PreRebootBackup.runningBuild();
             String slot = RootCollector.currentSlotLabel();
             boolean beforeRestart = recent != null && current.equals(recent.runningBuild)
                     && ("A".equals(slot) || "B".equals(slot)) && !slot.equals(recent.target);
@@ -209,8 +236,8 @@ public final class BackupActivity extends Activity {
         }
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(version.getWindowToken(), 0);
         run("正在核对版本、Root 和槽位…", false, () -> {
-            String source = RootCollector.currentOsVersion();
-            String build = PreRebootBackup.targetBuild(target, source);
+            String source = PreRebootBackup.runningBuild();
+            String build = PreRebootBackup.targetBuildForDevice(target, source);
             PreRebootBackup.Slots checked = PreRebootBackup.inspectSlots();
             runOnUiThread(() -> showReview(source, build, checked));
             return "";
@@ -241,7 +268,7 @@ public final class BackupActivity extends Activity {
                         progress.setProgress(completed);
                         setStatus(detail, false);
                     }));
-            if (getIntent().getBooleanExtra(START_TASK, false)) {
+            if (!ace && getIntent().getBooleanExtra(START_TASK, false)) {
                 new SecretStore(this).saveOtaTask(new SecretStore.OtaTask(
                         result.build, result.target, "", result.directory.getName(), "", true));
             }
@@ -338,7 +365,7 @@ public final class BackupActivity extends Activity {
                         ? ((exported ? "曾导出并校验过 ZIP。" : "四个镜像已保存在助手。")
                             + (currentTask ? "\n当前任务正在使用这份备份。" : ""))
                         : exported
-                        ? "ZIP 已导出并校验。继续处理 init_boot 时，请使用副本。重启后回到工作台。"
+                        ? (ace ? "ZIP 已导出并校验。请保留原件；如需保留 Root，现在才使用 APatch 修补另一槽，再重启。" : "ZIP 已导出并校验。继续处理 init_boot 时，请使用副本。重启后回到工作台。")
                         : "四个镜像已保存到助手。导出后请保留原件和 SHA-256 清单。"));
                 primary.setText(exported ? "再次导出 ZIP" : "导出镜像和校验清单");
                 secondary.setText("开始新的备份");
