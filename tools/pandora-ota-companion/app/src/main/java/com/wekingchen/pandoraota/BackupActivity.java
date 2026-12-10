@@ -27,7 +27,7 @@ import java.util.concurrent.Executors;
 public final class BackupActivity extends Activity {
     static final String START_TASK = "start_ota_task";
     static final String OPEN_BACKUP = "open_ota_backup";
-    private static final int EXPORT = 201;
+    private static final int EXPORT = 201, HISTORY = 202;
     private static final int BG = Color.rgb(247, 249, 253), INK = Color.rgb(24, 34, 53);
     private static final int MUTED = Color.rgb(112, 124, 145), BLUE = Color.rgb(35, 105, 230);
     private static final int LIGHT_BLUE = Color.rgb(233, 241, 255), WARNING = Color.rgb(173, 86, 45);
@@ -39,7 +39,7 @@ public final class BackupActivity extends Activity {
     private EditText version;
     private CheckBox installed;
     private TextView slots, summary, status, secondary;
-    private Button primary, deleteBackup;
+    private Button primary, deleteBackup, aceHistory, aceRoot;
     private ProgressBar progress;
     private PreRebootBackup.Record record;
     private Step step = Step.FORM;
@@ -143,9 +143,15 @@ public final class BackupActivity extends Activity {
         deleteBackup.setTextColor(OtaUi.actionText(WARNING));
         body.addView(deleteBackup, space(8));
         if (ace && !getIntent().hasExtra(OPEN_BACKUP)) {
-            Button history = button("历史备份", false);
-            body.addView(history, space(8));
-            history.setOnClickListener(v -> showAceHistory());
+            aceHistory = button("历史备份", false);
+            body.addView(aceHistory, space(8));
+            aceHistory.setOnClickListener(v -> showAceHistory());
+            aceRoot = button("检查 Root 授权", false);
+            body.addView(aceRoot, space(8));
+            aceRoot.setOnClickListener(v -> run("正在检查 APatch Root 授权…", false, () -> {
+                RootCollector.checkRoot();
+                return "Root 授权正常。请在 OTA 安装完成后再备份。";
+            }));
         }
         deleteBackup.setOnClickListener(v -> confirmDeleteBackup());
         showStep(Step.FORM);
@@ -165,8 +171,8 @@ public final class BackupActivity extends Activity {
                 if (isDestroyed() || isFinishing()) return;
                 AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("历史备份");
                 if (labels.length == 0) dialog.setMessage("暂无备份。");
-                else dialog.setItems(labels, (d, index) -> startActivity(new Intent(this, BackupActivity.class)
-                        .putExtra(OPEN_BACKUP, records.get(index).directory.getName())));
+                else dialog.setItems(labels, (d, index) -> startActivityForResult(new Intent(this, BackupActivity.class)
+                        .putExtra(OPEN_BACKUP, records.get(index).directory.getName()), HISTORY));
                 dialog.setNegativeButton("关闭", null).show();
             });
             return "";
@@ -192,6 +198,7 @@ public final class BackupActivity extends Activity {
                 if (isDestroyed()) return;
                 record = recent;
                 if (recent != null && (beforeRestart || explicit)) showStep(Step.SAVED);
+                else if (step == Step.SAVED) showStep(Step.FORM);
             });
             return recent == null && explicit ? "这份备份已不可读取。" : "";
         });
@@ -291,6 +298,7 @@ public final class BackupActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == HISTORY && ace) { loadRecent(); return; }
         if (request != EXPORT) return;
         String expectedName = exportName;
         exportName = null;
@@ -339,6 +347,8 @@ public final class BackupActivity extends Activity {
         review.setVisibility(step == Step.REVIEW ? View.VISIBLE : View.GONE);
         saved.setVisibility(step == Step.SAVED ? View.VISIBLE : View.GONE);
         progress.setVisibility(transferring ? View.VISIBLE : View.GONE);
+        if (aceHistory != null) aceHistory.setEnabled(!busy);
+        if (aceRoot != null) aceRoot.setEnabled(!busy);
         version.setEnabled(!busy);
         installed.setEnabled(!busy);
         primary.setEnabled(!busy);
