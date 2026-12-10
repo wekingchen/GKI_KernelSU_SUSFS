@@ -144,7 +144,7 @@ public class BackupEmulatorTest {
         assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(IDLE (0), 0)"));
         assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("INFO onStatusUpdate(UPDATED_NEED_REBOOT (5), 1)"));
         assertEquals("", PreRebootBackup.aceFollowStatus("ERROR: unknown command line flag 'follow'"));
-        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("onStatusUpdate(UPDATED_NEED_REBOOT (6), 1)\\nonStatusUpdate(IDLE (0), 0)"));
+        assertEquals("CURRENT_OP=NOT_READY", PreRebootBackup.aceFollowStatus("onStatusUpdate(UPDATED_NEED_REBOOT (6), 1)\nonStatusUpdate(IDLE (0), 0)"));
         assertTrue(RootCollector.rootFailure(true, true).contains("APatch"));
         assertTrue(RootCollector.rootFailure(true, false).contains("手动授权"));
         assertTrue(RootCollector.rootHelp(false).contains("KernelSU"));
