@@ -309,7 +309,7 @@ public class BackupEmulatorTest {
         }
     }
 
-    private static File backupFixture(Context context, String source, String target) throws Exception {
+    static File backupFixture(Context context, String source, String target) throws Exception {
         File root = new File(context.getFilesDir(), "pre-reboot-backups");
         assertTrue(root.isDirectory() || root.mkdirs());
         File folder = new File(root, "pandora-original-test-" + java.util.UUID.randomUUID());
@@ -336,7 +336,7 @@ public class BackupEmulatorTest {
         else store.saveOtaTask(prior);
     }
 
-    private static void removeFixture(Context context, File folder) {
+    static void removeFixture(Context context, File folder) {
         File[] files = folder.listFiles();
         if (files != null) for (File file : files) file.delete();
         folder.delete();
