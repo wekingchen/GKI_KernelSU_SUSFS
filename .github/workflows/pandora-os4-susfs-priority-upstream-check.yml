@@ -7,6 +7,8 @@ on:
       - ".github/workflows/pandora-os4-susfs-priority-upstream-check.yml"
       - "scripts/xiaomi-os4/susfs-priority-uid-compat.py"
       - "scripts/xiaomi-os4/test_susfs_priority_uid_compat.py"
+      - "scripts/xiaomi-os4/susfs-kallsyms-compat.py"
+      - "scripts/xiaomi-os4/test_susfs_kallsyms_compat.py"
   workflow_dispatch:
 
 permissions:
@@ -25,6 +27,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile scripts/xiaomi-os4/susfs-priority-uid-compat.py
           python3 -m unittest discover -s scripts/xiaomi-os4 -p 'test_susfs_priority_uid_compat.py' -v
+          python3 -m unittest discover -s scripts/xiaomi-os4 -p 'test_susfs_kallsyms_compat.py' -v
 
       - name: "复现 LKG 与失败 #32 的精确 SUSFS 提交"
         env:
