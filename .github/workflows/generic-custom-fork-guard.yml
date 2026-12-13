@@ -49,3 +49,18 @@ jobs:
           bash -n scripts/generic-custom/try_native_upstream.sh
           python3 -m py_compile scripts/generic-custom/native_upstream_policy.py
           python3 -m unittest discover -s scripts/generic-custom -p 'test_*.py' -v
+      - name: "复现 K50 Pro #24 固定 NoMount 源码"
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha=5cec58b8e7c4818b0e32ae6d40b3eb4027d45994
+          dir="$RUNNER_TEMP/nomount-run24"
+          git init -q "$dir"
+          git -C "$dir" fetch -q --depth=1 https://github.com/maxsteeel/nomount.git "$sha"
+          git -C "$dir" checkout -q --detach FETCH_HEAD
+          [[ "$(git -C "$dir" rev-parse HEAD)" == "$sha" ]]
+          src="$dir/kernel/src/nomount.c"
+          python3 scripts/generic-custom/k50pro-nomount-compat.py "$src" | grep -F 'GUARDED_MODULE_ONLY_DECLARATION'
+          git -C "$dir" diff --check
+          python3 scripts/generic-custom/k50pro-nomount-compat.py "$src" | grep -F 'ALREADY_GUARDED'
+          git -C "$dir" diff --stat
