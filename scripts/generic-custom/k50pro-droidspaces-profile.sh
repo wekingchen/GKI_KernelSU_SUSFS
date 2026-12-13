@@ -15,6 +15,16 @@ esac
 case "$phase" in
   prepare)
     [[ -f "$defconfig" && -x "$root/common/scripts/config" ]]
+    # NoMount is built in on this profile. Keep its module-only declaration
+    # under the same preprocessor guard as its existing uses.
+    if grep -qx 'CONFIG_NOMOUNT=y' "$defconfig"; then
+      nm="$root/common/fs/nomount/nomount.c"
+      [[ -f "$nm" ]] || { echo "::error::NoMount source missing" >&2; exit 1; }
+      python3 "$here/k50pro-nomount-compat.py" "$nm" | tee "$evidence/nomount-compat.txt"
+      git -C "$root/common/NoMount" rev-parse HEAD > "$evidence/NoMount.commit"
+      git -C "$root/common/NoMount" diff --check
+      git -C "$root/common/NoMount" diff -- kernel/src/nomount.c > "$evidence/nomount-compat.patch"
+    fi
     printf '%s\n' "$mode" > "$evidence/mode.txt"
     git -C "$root/common" rev-parse HEAD > "$evidence/source-commit.txt"
     git -C "$root/common" diff --stat > "$evidence/source-diff-stat.txt"
