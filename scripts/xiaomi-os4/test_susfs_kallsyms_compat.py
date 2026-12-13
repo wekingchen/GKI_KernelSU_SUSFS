@@ -22,6 +22,22 @@ int check(const char *name, int option) {
 }
 '''
 
+# New upstream layout: the declaration already precedes its use.
+DECLARED = '''#include <string.h>
+#include <stdbool.h>
+static const char * const ksu_susfs_prefixes[] = {"prefix", 0};
+static int ksu_susfs_symbol_hide;
+bool check(const char *name) {
+    const char * const *p;
+
+    if (ksu_susfs_symbol_hide)
+        for (p = ksu_susfs_prefixes; *p; p++)
+            if (!strcmp(name, *p))
+                return true;
+    return false;
+}
+'''
+
 class KallsymsCompatibilityTests(unittest.TestCase):
     def test_exact_change_and_idempotence(self):
         fixed, status = compat.transform(SOURCE)
@@ -37,6 +53,20 @@ class KallsymsCompatibilityTests(unittest.TestCase):
         for source in (SOURCE.replace("strncmp", "strcmp"), SOURCE + SOURCE):
             with self.assertRaises(ValueError):
                 compat.transform(source)
+
+    def test_declared_upstream_is_unchanged_and_compiles(self):
+        self.assertEqual(compat.transform(DECLARED), (DECLARED, "UPSTREAM_ITERATOR_DECLARED"))
+        cc = shutil.which("clang") or shutil.which("cc")
+        self.assertIsNotNone(cc)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "kallsyms.c"
+            path.write_text(DECLARED)
+            subprocess.run([cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                            "-fsyntax-only", str(path)], check=True, capture_output=True, text=True)
+
+    def test_exact_comparison_without_declaration_rejected(self):
+        with self.assertRaises(ValueError):
+            compat.transform(DECLARED.replace("    const char * const *p;\n", ""))
 
     def test_host_compiler_reproduces_and_resolves_error(self):
         cc = shutil.which("clang") or shutil.which("cc")

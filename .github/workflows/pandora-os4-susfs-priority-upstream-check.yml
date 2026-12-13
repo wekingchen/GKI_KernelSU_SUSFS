@@ -7,6 +7,8 @@ on:
       - ".github/workflows/pandora-os4-susfs-priority-upstream-check.yml"
       - "scripts/xiaomi-os4/susfs-priority-uid-compat.py"
       - "scripts/xiaomi-os4/test_susfs_priority_uid_compat.py"
+      - "scripts/xiaomi-os4/susfs-kallsyms-compat.py"
+      - "scripts/xiaomi-os4/test_susfs_kallsyms_compat.py"
   workflow_dispatch:
 
 permissions:
@@ -25,6 +27,7 @@ jobs:
           set -euo pipefail
           python3 -m py_compile scripts/xiaomi-os4/susfs-priority-uid-compat.py
           python3 -m unittest discover -s scripts/xiaomi-os4 -p 'test_susfs_priority_uid_compat.py' -v
+          python3 -m unittest discover -s scripts/xiaomi-os4 -p 'test_susfs_kallsyms_compat.py' -v
 
       - name: "复现 LKG 与失败 #32 的精确 SUSFS 提交"
         env:
@@ -85,5 +88,35 @@ jobs:
           else:
               assert patched == source
           print(f"SUSFS PINNED SOURCE VERIFIED: {status} / {second}")
+          PY
+          done
+
+      - name: "检查 #53 与 K50 Pro 分支的 kallsyms 原始补丁结构"
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=https://gitlab.com/simonpunk/susfs4ksu.git
+          work="$RUNNER_TEMP/susfs-kallsyms-evidence"
+          git init -q "$work"
+          git -C "$work" remote add origin "$repo"
+          k50="$(git ls-remote --exit-code "$repo" refs/heads/gki-android12-5.10 | cut -f1)"
+          for entry in "pandora:13815a70fb2f25e01783d4dccf5aa031e9facdbc:gki-android16-6.12" "matisse:$k50:gki-android12-5.10"; do
+            IFS=: read -r device sha ref <<< "$entry"
+            git -C "$work" fetch -q --depth=1 origin "$sha"
+            git -C "$work" checkout -q --detach FETCH_HEAD
+            [[ "$(git -C "$work" rev-parse HEAD)" == "$sha" ]]
+            echo "=== $device $ref $sha ==="
+            patch="$work/kernel_patches/50_add_susfs_in_${ref}.patch"
+            [[ -s "$patch" ]]
+            python3 - "$patch" <<'PY'
+          import sys
+          from pathlib import Path
+          lines = Path(sys.argv[1]).read_text().splitlines()
+          active = False
+          for line in lines:
+              if line.startswith("diff --git "):
+                  active = line.endswith(" b/scripts/kallsyms.c")
+              if active:
+                  print(line)
           PY
           done
