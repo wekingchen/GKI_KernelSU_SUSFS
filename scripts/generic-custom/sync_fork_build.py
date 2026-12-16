@@ -27,7 +27,7 @@ SUSFS_NEW = '        run: bash "$GITHUB_WORKSPACE/scripts/susfs_fixes/apply.sh" 
 COMPILE_MONITOR_OLD = "              cd \"$KERNEL_ROOT\"\n\n"
 COMPILE_MONITOR_NEW = "              cd \"$KERNEL_ROOT\"\n\n              # 运行期资源快照进入构建日志；Runner 异常退出前仍尽量留下 OOM/Swap 证据。\n              bash \"$GITHUB_WORKSPACE/scripts/generic-custom/monitor-lto-build.sh\" \"$LOG_DIR\" &\n              GKI_RESOURCE_MONITOR_PID=$!\n              trap 'kill \"$GKI_RESOURCE_MONITOR_PID\" 2>/dev/null || true' EXIT\n\n"
 K50_COMPILE_OLD = "                BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n"
-K50_COMPILE_NEW = "                if [[ -n \"${K50PRO_PROFILE:-}\" ]]; then\n                  bash \"$GITHUB_WORKSPACE/scripts/generic-custom/run-k50pro-isolated-build.sh\" \"$LOG_DIR\" \\\n                    env BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n                else\n                  BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n                fi\n"
+K50_COMPILE_NEW = "                if [[ -n \"${K50PRO_PROFILE:-}\" ]]; then\n                  unset CCACHE_HARDLINK\n                  bash \"$GITHUB_WORKSPACE/scripts/generic-custom/run-k50pro-isolated-build.sh\" \"$LOG_DIR\" \\\n                    env BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n                else\n                  BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n                fi\n"
 POST_ANCHOR = "      - name: 整理编译失败日志\n"
 POST_STEPS = r'''      - name: "K50 Pro DroidSpaces 真实配置与 ABI 证据"
         if: inputs.k50pro_profile != ''
@@ -94,6 +94,85 @@ PRIVATE_STEPS = r'''      - name: "K50 Pro DroidSpaces 专用配置"
 '''
 
 
+CACHE_OLD = """      - name: 配置 ccache
+        run: |
+          mkdir -p ~/.cache/bazel
+          ccache --version
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          echo "CCACHE_DIR=$HOME/.ccache" >> $GITHUB_ENV
+
+      - name: 恢复 ccache 缓存
+        uses: actions/cache@v5
+        with:
+          path: ~/.ccache
+          key: ${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-ccache-${{ github.sha }}
+          restore-keys: |
+            ${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-ccache-
+
+"""
+CACHE_NEW = """      - name: 配置 ccache
+        env:
+          K50_CACHE_PROFILE: ${{ inputs.k50pro_profile }}
+        run: |
+          mkdir -p ~/.cache/bazel
+          ccache --version
+          export CCACHE_DIR="$HOME/.ccache"
+          if [[ -z "$K50_CACHE_PROFILE" ]]; then
+            ccache --max-size=2G
+            ccache --set-config=compression=true
+          fi
+          echo "CCACHE_DIR=$CCACHE_DIR" >> $GITHUB_ENV
+
+      - name: 恢复 ccache 缓存
+        if: inputs.k50pro_profile == ''
+        uses: actions/cache@v5
+        with:
+          path: ~/.ccache
+          key: ${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-ccache-${{ github.sha }}
+          restore-keys: |
+            ${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-ccache-
+
+      - name: 恢复 K50 Pro 分模式编译缓存
+        if: inputs.k50pro_profile != ''
+        id: k50_ccache
+        uses: actions/cache@v5
+        with:
+          path: ~/.ccache
+          key: k50pro-v2-${{ runner.arch }}-${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-${{ inputs.os_patch_level }}-${{ inputs.k50pro_profile }}-${{ github.sha }}
+          restore-keys: |
+            k50pro-v2-${{ runner.arch }}-${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-${{ inputs.os_patch_level }}-${{ inputs.k50pro_profile }}-
+
+      - name: 配置 K50 Pro 编译缓存并重置本次统计
+        if: inputs.k50pro_profile != ''
+        run: |
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          ccache --zero-stats
+
+"""
+CACHE_STATS = """      - name: 汇总 K50 Pro 编译缓存
+        if: always() && inputs.k50pro_profile != '' && steps.compile_kernel.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          PROFILE: ${{ inputs.k50pro_profile }}
+          EXACT: ${{ steps.k50_ccache.outputs.cache-hit }}
+        run: |
+          case "$EXACT" in
+            true) source=精确命中 ;;
+            false) source=同模式历史缓存 ;;
+            *) source=未命中 ;;
+          esac
+          {
+            echo "### K50 Pro · $PROFILE · $source"
+            echo '~~~text'
+            ccache --show-stats
+            echo '~~~'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+"""
+
+
 def git_blob_sha(text: str) -> str:
     b = text.encode("utf-8")
     return hashlib.sha1(b"blob " + str(len(b)).encode() + b"\0" + b).hexdigest()
@@ -107,10 +186,10 @@ def replace_one(s: str, before: str, after: str) -> str:
 
 def render(base: str) -> str:
     s = base
-    for old, new in ((NAME_OLD, NAME_NEW), (TIME_OLD, TIME_NEW),
+    for old, new in ((CACHE_OLD, CACHE_NEW), (NAME_OLD, NAME_NEW), (TIME_OLD, TIME_NEW),
                      (ENV_OLD, ENV_NEW), (RETRY_OLD, RETRY_NEW),
                      (COMPILE_ANCHOR, PRIVATE_STEPS + COMPILE_ANCHOR),
-                     (POST_ANCHOR, POST_STEPS + POST_ANCHOR),
+                     (POST_ANCHOR, CACHE_STATS + POST_STEPS + POST_ANCHOR),
                      (COMPILE_MONITOR_OLD, COMPILE_MONITOR_NEW),
                      (K50_COMPILE_OLD, K50_COMPILE_NEW),
                      (SUSFS_OLD, SUSFS_NEW)):
@@ -127,10 +206,11 @@ def unrender(custom: str) -> str:
     for old, new in ((SUSFS_NEW, SUSFS_OLD),
                      (K50_COMPILE_NEW, K50_COMPILE_OLD),
                      (COMPILE_MONITOR_NEW, COMPILE_MONITOR_OLD),
-                     (POST_STEPS + POST_ANCHOR, POST_ANCHOR),
+                     (CACHE_STATS + POST_STEPS + POST_ANCHOR, POST_ANCHOR),
                      (PRIVATE_STEPS + COMPILE_ANCHOR, COMPILE_ANCHOR),
                      (RETRY_NEW, RETRY_OLD), (ENV_NEW, ENV_OLD),
-                     (TIME_NEW, TIME_OLD), (NAME_NEW, NAME_OLD)):
+                     (TIME_NEW, TIME_OLD), (NAME_NEW, NAME_OLD),
+                     (CACHE_NEW, CACHE_OLD)):
         s = replace_one(s, old, new)
     return s
 

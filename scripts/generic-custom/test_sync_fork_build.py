@@ -26,6 +26,20 @@ class RebaseSafety(unittest.TestCase):
         cls.base = mod.unrender(cls.custom)
         cls.shared = SHARED.read_text()
 
+    def test_k50_cache_isolation(self):
+        restored = mod.render(self.base)
+        self.assertIn("if: inputs.k50pro_profile == ''\n        uses: actions/cache@", restored)
+        key, prefix = [line.strip().removeprefix("key: ") for line in
+                       restored.splitlines() if "k50pro-v2-" in line]
+        self.assertEqual(key, prefix + "${{ github.sha }}")
+        self.assertIn("${{ inputs.k50pro_profile }}-", prefix)
+        modes = ("baseline-layout-probe", "joint-probe")
+        keys = [prefix.replace("${{ inputs.k50pro_profile }}", mode) for mode in modes]
+        self.assertNotEqual(*keys)
+        self.assertLess(restored.index("id: k50_ccache"), restored.index("ccache --zero-stats"))
+        self.assertLess(restored.index("ccache --zero-stats"), restored.index("id: compile_kernel"))
+        self.assertLess(restored.index("id: compile_kernel"), restored.index("ccache --show-stats"))
+
     def test_initial_baseline_byte_for_byte(self):
         self.assertEqual(mod.git_blob_sha(self.base),
                          self.state["private_base_blob_sha"])

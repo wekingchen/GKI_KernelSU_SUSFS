@@ -1,3 +1,9 @@
+## 2026-12-16 · K50 Pro 编译缓存
+
+沿用原入口和 678-k50pro-full 选项。#25 两路恢复同一份缓存，功能版保存时与基线冲突。新版按架构、Android、内核、安全补丁和模式拆分，每路最多 2G。同一提交优先精确恢复，其他提交只回退到同模式缓存。首次运行需分别预热。GitHub 精确命中后不覆盖已有缓存。
+
+在 Actions 摘要查看每路缓存恢复情况和本次 ccache 命中率。缓存包恢复成功不代表所有源文件都命中。Full LTO、资源限制和联合 ABI 检查保持原样，不缓存 Image 或跳过链接。小米 17 Pro 继续使用独立 OTA 缓存。
+
 ## 2026-12-09：FULL LTO 独立资源控制（#22 真实编译通过）
 
 #21 双探针异常中断（基线 failure、候选 cancelled，两个日志 404），均未到 ABI。#20 成功候选 ld.lld RSS 采样达到约 14.2 GiB。不能确认 #21 根因；不扩大 Swap、不改变 FULL LTO/优化级别。真实 ubuntu-24.04 预检已验证 systemd cgroup v2 scope 可用并能保留原 uid/gid。仅 K50 Pro 专用编译进程进入独立 scope；按 MemTotal 为宿主保留至少 2.5 GiB 物理内存，MemoryHigh 比 MemoryMax 低 1 GiB，按 SwapFree 为宿主预留至少 4 GiB，scope swap 上限 28 GiB；实际资源不足、scope 未创建或身份/限制不匹配均拒绝继续。编译仍使用原 build.sh、ccache、全部配置和门禁。48 分钟独立进程超时，外层 55 分钟、Job 90 分钟不变；读取实际 scope 的 memory.current/peak/events/swap，保留宿主观测。不是已证实的根因修复，仍无法保证 GitHub Runner 永不失联。

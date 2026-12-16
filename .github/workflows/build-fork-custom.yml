@@ -256,20 +256,43 @@ jobs:
           sudo apt-get install -y ccache python3 git curl build-essential libssl-dev bison flex libelf-dev dwarves
 
       - name: 配置 ccache
+        env:
+          K50_CACHE_PROFILE: ${{ inputs.k50pro_profile }}
         run: |
           mkdir -p ~/.cache/bazel
           ccache --version
-          ccache --max-size=2G
-          ccache --set-config=compression=true
-          echo "CCACHE_DIR=$HOME/.ccache" >> $GITHUB_ENV
+          export CCACHE_DIR="$HOME/.ccache"
+          if [[ -z "$K50_CACHE_PROFILE" ]]; then
+            ccache --max-size=2G
+            ccache --set-config=compression=true
+          fi
+          echo "CCACHE_DIR=$CCACHE_DIR" >> $GITHUB_ENV
 
       - name: 恢复 ccache 缓存
+        if: inputs.k50pro_profile == ''
         uses: actions/cache@v5
         with:
           path: ~/.ccache
           key: ${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-ccache-${{ github.sha }}
           restore-keys: |
             ${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-ccache-
+
+      - name: 恢复 K50 Pro 分模式编译缓存
+        if: inputs.k50pro_profile != ''
+        id: k50_ccache
+        uses: actions/cache@v5
+        with:
+          path: ~/.ccache
+          key: k50pro-v2-${{ runner.arch }}-${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-${{ inputs.os_patch_level }}-${{ inputs.k50pro_profile }}-${{ github.sha }}
+          restore-keys: |
+            k50pro-v2-${{ runner.arch }}-${{ inputs.android_version }}-${{ inputs.kernel_version }}-${{ inputs.sub_level }}-${{ inputs.os_patch_level }}-${{ inputs.k50pro_profile }}-
+
+      - name: 配置 K50 Pro 编译缓存并重置本次统计
+        if: inputs.k50pro_profile != ''
+        run: |
+          ccache --max-size=2G
+          ccache --set-config=compression=true
+          ccache --zero-stats
 
       # 仅 6.1+ 走 bazel 构建，持久化 --disk_cache 目录以加速后续构建
       - name: 恢复 bazel 磁盘缓存
@@ -1777,6 +1800,7 @@ jobs:
 
               if [ -f "build/build.sh" ]; then
                 if [[ -n "${K50PRO_PROFILE:-}" ]]; then
+                  unset CCACHE_HARDLINK
                   bash "$GITHUB_WORKSPACE/scripts/generic-custom/run-k50pro-isolated-build.sh" "$LOG_DIR" \
                     env BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC="/usr/bin/ccache clang" || exit 1
                 else
@@ -1822,6 +1846,25 @@ jobs:
               echo "退出码: $BUILD_STATUS"
             } >> "$LOG_FILE"
             exit "$BUILD_STATUS"
+
+      - name: 汇总 K50 Pro 编译缓存
+        if: always() && inputs.k50pro_profile != '' && steps.compile_kernel.outcome != 'skipped'
+        continue-on-error: true
+        env:
+          PROFILE: ${{ inputs.k50pro_profile }}
+          EXACT: ${{ steps.k50_ccache.outputs.cache-hit }}
+        run: |
+          case "$EXACT" in
+            true) source=精确命中 ;;
+            false) source=同模式历史缓存 ;;
+            *) source=未命中 ;;
+          esac
+          {
+            echo "### K50 Pro · $PROFILE · $source"
+            echo '~~~text'
+            ccache --show-stats
+            echo '~~~'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: "K50 Pro DroidSpaces 真实配置与 ABI 证据"
         if: inputs.k50pro_profile != ''
