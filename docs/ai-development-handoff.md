@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 小米 17 Pro pandora | OS4.0.8.0.XBLCNXM / Gen8；#43 原始包 Run 46160899301，两次持久重启，晋升 #10 Run 46229834123；公开归档 Gen8。uname 6.12.69-android16-6-g43b5ab7e247d-abogki561813157-4k | 任意新构建需独立实机验证 |
 | NoMount | PR #167 已合入 9264faca303b5566f61dc60b8116641e3af2262d；真实 Git 历史回归及隔离 CI 通过；临时分支/CI 已清理 | 完整编译和真机检查正确计数；不能要求与 K50 Pro 的 796 一致 |
-| K50 Pro matisse | PR #166 正式工程化；r2 真机容器、CPU 限额、PIDs、Macvlan、Root/SUSFS/NoMount/Re-Kernel 与日常功能通过；隔离版为长期默认 | #13 等后续独立构建的最新状态需查 Actions，不推定新二进制真机通过 |
+| K50 Pro matisse | PR #166 正式工程化；r2 真机容器、CPU 限额、PIDs、Macvlan、Root/SUSFS/NoMount/Re-Kernel 与日常功能通过；隔离版为长期默认 | 2026-12-16 分模式 ccache 见隔离构建指南；核对两路首次保存、下次恢复和实际命中率。新包需独立真机验证 |
 | OTA 助手 | 源码 0.16.3-dev / versionCode 40；工作台、四镜像备份、记录/本地删除、诊断补采、可信状态与恢复逻辑已实现；历史基础功能实机验收，最新签名 APK/模拟器证据见项目记录 | 下一次真实 OTA 从重启前备份至 LKG 的端到端验收，实际 ABI_BLOCKED 补采闭环；未完成不得宣称已实机通过 |
 
 ## 权威来源（按任务找文件）
