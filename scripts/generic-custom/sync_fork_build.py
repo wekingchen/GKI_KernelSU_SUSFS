@@ -29,8 +29,17 @@ COMPILE_MONITOR_NEW = "              cd \"$KERNEL_ROOT\"\n\n              # 运�
 K50_COMPILE_OLD = "                BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n"
 K50_COMPILE_NEW = "                if [[ -n \"${K50PRO_PROFILE:-}\" ]]; then\n                  unset CCACHE_HARDLINK\n                  bash \"$GITHUB_WORKSPACE/scripts/generic-custom/run-k50pro-isolated-build.sh\" \"$LOG_DIR\" \\\n                    env BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n                else\n                  BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh CC=\"/usr/bin/ccache clang\" || exit 1\n                fi\n"
 POST_ANCHOR = "      - name: 整理编译失败日志\n"
+REUSE = r'''      - name: 核对 K50 Pro 已验证的基准
+        id: baseline
+        if: inputs.k50pro_profile == 'baseline-layout-probe' && github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/generic-custom/k50_baseline.py restore
+
+'''
+COMPILE_STEP = REUSE + COMPILE_ANCHOR + "        if: steps.baseline.outputs.hit != 'true'\n"
 POST_STEPS = r'''      - name: "K50 Pro DroidSpaces 真实配置与 ABI 证据"
-        if: inputs.k50pro_profile != ''
+        if: inputs.k50pro_profile != '' && steps.baseline.outputs.hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -188,7 +197,7 @@ def render(base: str) -> str:
     s = base
     for old, new in ((CACHE_OLD, CACHE_NEW), (NAME_OLD, NAME_NEW), (TIME_OLD, TIME_NEW),
                      (ENV_OLD, ENV_NEW), (RETRY_OLD, RETRY_NEW),
-                     (COMPILE_ANCHOR, PRIVATE_STEPS + COMPILE_ANCHOR),
+                     (COMPILE_ANCHOR, PRIVATE_STEPS + COMPILE_STEP),
                      (POST_ANCHOR, CACHE_STATS + POST_STEPS + POST_ANCHOR),
                      (COMPILE_MONITOR_OLD, COMPILE_MONITOR_NEW),
                      (K50_COMPILE_OLD, K50_COMPILE_NEW),
@@ -207,7 +216,7 @@ def unrender(custom: str) -> str:
                      (K50_COMPILE_NEW, K50_COMPILE_OLD),
                      (COMPILE_MONITOR_NEW, COMPILE_MONITOR_OLD),
                      (CACHE_STATS + POST_STEPS + POST_ANCHOR, POST_ANCHOR),
-                     (PRIVATE_STEPS + COMPILE_ANCHOR, COMPILE_ANCHOR),
+                     (PRIVATE_STEPS + COMPILE_STEP, COMPILE_ANCHOR),
                      (RETRY_NEW, RETRY_OLD), (ENV_NEW, ENV_OLD),
                      (TIME_NEW, TIME_OLD), (NAME_NEW, NAME_OLD),
                      (CACHE_NEW, CACHE_OLD)):
