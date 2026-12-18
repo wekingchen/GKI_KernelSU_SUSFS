@@ -1756,7 +1756,15 @@ jobs:
           set -euo pipefail
           bash "$GITHUB_WORKSPACE/scripts/generic-custom/prepare-lto-resources.sh" "${{ inputs.kernel_version }}" "${{ inputs.k50pro_profile }}"
 
+      - name: 核对 K50 Pro 已验证的基准
+        id: baseline
+        if: inputs.k50pro_profile == 'baseline-layout-probe' && github.ref == 'refs/heads/dev' && github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/generic-custom/k50_baseline.py restore
+
       - name: 编译内核
+        if: steps.baseline.outputs.hit != 'true'
         id: compile_kernel
         uses: nick-fields/retry@v4
         with:
@@ -1867,7 +1875,7 @@ jobs:
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: "K50 Pro DroidSpaces 真实配置与 ABI 证据"
-        if: inputs.k50pro_profile != ''
+        if: inputs.k50pro_profile != '' && steps.baseline.outputs.hit != 'true'
         shell: bash
         run: |
           set -euo pipefail
