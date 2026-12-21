@@ -1,7 +1,7 @@
 {
-  "private_base_blob_sha": "7da2dc5b23ddacebd5439026a088db03adbbd555",
+  "private_base_blob_sha": "bddfd8507ac835eb7466f7e95c464164a6c78394",
   "schema": 1,
-  "upstream_blob_sha": "5689b1e9e89da29a45837030f889d16d0bb8fc78",
+  "upstream_blob_sha": "d154695e6294c80f13011ed8e28d0b2406ff364d",
   "upstream_ref": "dev",
   "upstream_repository": "zzh20188/GKI_KernelSU_SUSFS",
   "validated_build_inputs": {
@@ -9,7 +9,7 @@
       ".github/workflows/build.yml": [
         "100644",
         "blob",
-        "5689b1e9e89da29a45837030f889d16d0bb8fc78"
+        "d154695e6294c80f13011ed8e28d0b2406ff364d"
       ],
       ".github/workflows/get-manager.yml": [
         "100644",
@@ -80,26 +80,6 @@
         "100644",
         "blob",
         "0233b3829957bb75aa0a2f2e96d9d680451c8404"
-      ],
-      "data/android13/5.15.json": [
-        "100644",
-        "blob",
-        "6f2ec66db89f41140b2629e04352321484b5133b"
-      ],
-      "data/android14/6.1.json": [
-        "100644",
-        "blob",
-        "11260802c80ac2be003c7388a2808b51adb84b40"
-      ],
-      "data/android15/6.6.json": [
-        "100644",
-        "blob",
-        "6916078c7feaf3ca7525979c49e8e24b389d0746"
-      ],
-      "data/android16/6.12.json": [
-        "100644",
-        "blob",
-        "2b11346da7e1ea74e241f3670f6267fd82d7ea6c"
       ],
       "data/announcement.json": [
         "100644",
@@ -238,6 +218,6 @@
       ]
     },
     "schema": 1,
-    "sha256": "8fd1d4a677755157d2d507d2219ae85a0e3137320cbbd15aff3bac2b3645c7c0"
+    "sha256": "af268e86059f5a56e56963d927b8a31779ea9f318481f576d983223cce285158"
   }
 }
